@@ -520,7 +520,7 @@ mod tests {
 
     /// A hook flag selects a mode only as the first argument (#1194).
     #[test]
-    fn a_hook_flag_switches_mode_only_in_first_position() {
+    fn selects_hook_mode_only_in_first_position() {
         let argv = |a: &[&str]| -> Vec<String> {
             std::iter::once("contexere")
                 .chain(a.iter().copied())
