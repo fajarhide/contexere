@@ -8,6 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-30
+
+### Fixed
+- **`kubectl describe` lost its `Allocated resources` block (#1191)**: when no line of a cloud command's output scored as an error or a change, the fallback kept the first 10 segments, so a 23-line node describe came back as the pod table's head with the request totals cut. It now hands the output back. `gcloud` and `az` share that fallback.
+- **`doctor` named `omni_run`, a tool that no longer exists (#1192)**: the Handoff-first and MCP-only legend lines now name `contexere_run`.
+- **`init` and `doctor` ignored `CLAUDE_CONFIG_DIR` (#1193)**: with it set, Claude Code reads `settings.json` and `.claude.json` from that directory, but `init --claude` wrote the hooks and the MCP entry under `~` and `doctor` checked the same files and reported `Claude Code  Full  6 checks [OK]` for an install the host never loaded. Both now use the directory Claude Code reads. Nothing changes when the variable is unset.
+- **A hook flag anywhere on the command line switched mode (#1194)**: `contexere init --mcp`, which `doctor` recommends, started the MCP server and waited on stdin instead of registering it, and `contexere exec echo hello --upkeep` ran nothing and exited 0. Only the first argument selects a hook mode now, which is where every host config and plugin puts it.
+- **`kubectl describe` with one error line kept only the error lines (#1196)**: a crashing pod's describe came back as `CrashLoopBackOff`, `OOMKilled` and the BackOff event, with the memory limit, exit code and restart count behind a handle and no `[Partial signal]`. `describe` now passes through like `kubectl logs`; the error summary stays for `apply`, `create` and `delete`.
+- **An MCP-only install failed when `CLAUDE_CONFIG_DIR` did not exist yet (#1199)**: `.claude.json` was written without creating its directory, which `~` always had. The install now creates it. The binary tests that fake `HOME` also clear `CLAUDE_CONFIG_DIR`, so a run from a session that sets it no longer installs into the real profile.
+
 ## [0.9.0] - 2026-11-26
 
 ### Added
