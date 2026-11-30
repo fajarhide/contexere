@@ -513,14 +513,8 @@ fn distill_fallback(segments: &[OutputSegment], input: &str) -> String {
         }
     }
 
-    if out.trim().is_empty() {
-        for seg in segments.iter().take(10) {
-            out.push_str(&seg.content);
-            out.push('\n');
-        }
-    }
-
-    // Never return empty, which reads as a 100% saving.
+    // Nothing scored, so hand the output back. Its first ten segments cut the
+    // summary off a `kubectl describe` (#1191). Never empty, which reads as 100%.
     super::require_parsed(!out.trim().is_empty(), input, out.trim().to_string())
 }
 
@@ -613,6 +607,37 @@ kube-系统   auth-5d4f6c8b99-abc12    0/1     CrashLoopBackOff   15         2h"
                      this configuration you must instead obtain this result from an attribute of\n\
                      that resource.\n";
         assert_eq!(distill_as("terraform", input), input);
+    }
+
+    /// A describe with no error line keeps its trailing summary (#1191).
+    #[test]
+    fn keeps_the_allocated_resources_block_of_a_describe() {
+        let mut input = String::from(
+            "Non-terminated Pods:          (10 in total)\n  Namespace  Name  CPU Requests  CPU Limits  Memory Requests  Memory Limits  Age\n  ---------  ----  ------------  ----------  ---------------  -------------  ---\n",
+        );
+        for i in 0..10 {
+            input.push_str(&format!(
+                "  ci         runner-{i}  500m (12%)  1 (25%)  1Gi (6%)  2Gi (13%)  3d\n"
+            ));
+        }
+        input.push_str("Allocated resources:\n  Resource  Requests     Limits\n  --------  --------     ------\n  cpu       2480m (62%)  4750m (118%)\n  memory    4718Mi (30%) 9358Mi (60%)\nEvents:\n");
+        let cmd =
+            "kubectl describe node node-a | sed -n '/Non-terminated Pods/,/Events/p' | head -30";
+        let profile = crate::pipeline::registry::resolve_profile_for_chain(cmd);
+        let segments =
+            crate::pipeline::scorer::score_segments(&input, profile.segmentation, None, cmd);
+        assert!(
+            segments.len() > 10
+                && !segments
+                    .iter()
+                    .any(|s| matches!(s.tier, SignalTier::Critical | SignalTier::Important)),
+            "fixture no longer reaches the unscored fallback: {:?}",
+            segments.iter().map(|s| &s.tier).collect::<Vec<_>>()
+        );
+
+        let out = CloudDistiller { tool: "kubectl" }.distill(&segments, &input, None);
+
+        assert_eq!(out.as_deref(), Some(input.as_str()));
     }
 
     #[test]

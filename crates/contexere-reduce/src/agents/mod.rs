@@ -93,7 +93,7 @@ pub trait AgentIntegration {
 pub enum Tier {
     /// The host applies OMNI's rewrite to its own built-in tools.
     Full,
-    /// The host cannot rewrite built-in output, but `omni_run` returns distilled
+    /// The host cannot rewrite built-in output, but `contexere_run` returns distilled
     /// bytes and the installed rule steers the agent to it.
     HandoffFirst,
     /// Memory, recall and session state only.
@@ -116,9 +116,9 @@ impl Tier {
     pub fn label(self) -> &'static str {
         match self {
             Tier::Full => "model-facing distill active",
-            Tier::HandoffFirst => "nothing is rewritten unless omni_run ran it",
+            Tier::HandoffFirst => "only contexere_run output is shortened",
             // The host's own tool output is still never rewritten (#686).
-            Tier::McpOnly => "memory and session state; only omni_run distils",
+            Tier::McpOnly => "memory and state; only contexere_run distils",
         }
     }
 }
@@ -932,5 +932,15 @@ mod old_agent_id_tests {
         let (found, out) =
             capture(|| report_old_agent_id_in("Host", &[&current, &missing], &mut warnings));
         assert!(!found && out.is_empty() && warnings.is_empty(), "{out}");
+    }
+
+    /// The legend names tools that exist and fits its column (#1192).
+    #[test]
+    fn tier_legend_names_live_tools_and_fits_45_columns() {
+        use super::Tier;
+        for tier in [Tier::Full, Tier::HandoffFirst, Tier::McpOnly] {
+            let label = tier.label();
+            assert!(!label.contains("omni_") && label.len() < 45, "{label:?}");
+        }
     }
 }

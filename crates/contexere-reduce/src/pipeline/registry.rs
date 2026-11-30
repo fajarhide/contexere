@@ -535,8 +535,8 @@ pub fn passes_through_verbatim(command: &str) -> bool {
         || lists_kubectl_names(command)
         // A `gh` or `glab` listing (#833).
         || lists_vcs_items(command)
-        // A log stream is the answer (#789).
-        || kubectl_subcommand(command) == Some("logs")
+        // A log stream is the answer (#789); a describe's fields explain its errors (#1196).
+        || matches!(kubectl_subcommand(command), Some("logs" | "describe"))
         // A wrapper: the stdout belongs to what it ran (#234).
         || wraps_another_command(command)
 }
@@ -1530,6 +1530,9 @@ mod tests {
             // The verb list keeps `logs` after a boolean flag.
             "kubectl --insecure-skip-tls-verify logs payment-api-0",
             "C=cluster-a kubectl --context $C logs -n argocd sts/controller",
+            // An OOMKilled describe kept only its error lines, not the limit (#1196).
+            "kubectl describe pod logs",
+            "kubectl --context cluster-a describe node node-a | head -30",
         ] {
             assert!(
                 matches!(resolve_distiller(cmd), Distillation::Passthrough),
@@ -1539,7 +1542,7 @@ mod tests {
         for cmd in [
             "kubectl get pods -n demo",
             "kubectl get pod logs",
-            "kubectl describe pod logs",
+            "kubectl apply -f describe.yaml",
             "kubectl --context \"logs\" get pods",
         ] {
             assert!(
