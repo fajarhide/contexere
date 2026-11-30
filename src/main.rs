@@ -22,20 +22,18 @@ enum Mode {
 }
 
 /// The hidden hook flags. Everything else is dispatched by name, parsed once
-/// in its own module (#506).
+/// in its own module (#506). First argument only, where every host puts them:
+/// later on, `init --mcp` or `exec cmd --upkeep` belongs to the subcommand (#1194).
 fn detect_mode(args: &[String]) -> Mode {
-    for a in &args[1..] {
-        match a.as_str() {
-            "--hook" | "--post-hook" => return Mode::PostHook,
-            "--mcp" => return Mode::Mcp,
-            "--session-start" | "--before-agent-start" => return Mode::SessionStart,
-            "--pre-compact" => return Mode::PreCompact,
-            "--pre-hook" => return Mode::PreHook,
-            "--upkeep" => return Mode::Upkeep,
-            _ => {}
-        }
+    match args.get(1).map(String::as_str) {
+        Some("--hook" | "--post-hook") => Mode::PostHook,
+        Some("--mcp") => Mode::Mcp,
+        Some("--session-start" | "--before-agent-start") => Mode::SessionStart,
+        Some("--pre-compact") => Mode::PreCompact,
+        Some("--pre-hook") => Mode::PreHook,
+        Some("--upkeep") => Mode::Upkeep,
+        _ => Mode::Cli,
     }
-    Mode::Cli
 }
 
 fn detect_pipe_command() -> Option<String> {
@@ -519,6 +517,27 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hook flag selects a mode only as the first argument (#1194).
+    #[test]
+    fn a_hook_flag_switches_mode_only_in_first_position() {
+        let argv = |a: &[&str]| -> Vec<String> {
+            std::iter::once("contexere")
+                .chain(a.iter().copied())
+                .map(String::from)
+                .collect()
+        };
+        assert_eq!(detect_mode(&argv(&["--mcp"])), Mode::Mcp);
+        assert_eq!(detect_mode(&argv(&["--post-hook"])), Mode::PostHook);
+        assert_eq!(detect_mode(&argv(&["--upkeep"])), Mode::Upkeep);
+        for later in [
+            &["init", "--mcp"][..],
+            &["exec", "echo", "hello", "--upkeep"],
+            &["exec", "grep", "--", "--post-hook", "f"],
+        ] {
+            assert_eq!(detect_mode(&argv(later)), Mode::Cli, "{later:?}");
+        }
+    }
 
     /// Nothing may be advertised under a heading the renderer does not print.
     /// `hook_e2e::every_advertised_command_routes` proves each name routes.
