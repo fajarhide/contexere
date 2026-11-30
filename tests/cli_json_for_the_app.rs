@@ -11,6 +11,7 @@ fn json(home: &Path, args: &[&str]) -> serde_json::Value {
         .current_dir(home)
         .env_clear()
         .env("HOME", home)
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("CONTEXERE_QUIET", "1")
         .output()
         .expect("contexere runs");
@@ -34,6 +35,7 @@ fn doctor_reports_each_agent_on_its_own() {
         .current_dir(home.path())
         .env_clear()
         .env("HOME", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
         .output()
         .expect("init runs");
     assert!(init.status.success(), "init --claude failed");
@@ -98,6 +100,7 @@ fn the_timeline_never_says_a_failed_build_succeeded() {
         .current_dir(home.path())
         .env_clear()
         .env("HOME", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .spawn()
@@ -147,6 +150,7 @@ fn doctor_flags_an_agent_still_on_omni_agent_id() {
         .current_dir(home.path())
         .env_clear()
         .env("HOME", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
         .output()
         .expect("init runs");
     assert!(init.status.success(), "init --claude failed");

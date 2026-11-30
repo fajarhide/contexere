@@ -588,7 +588,14 @@ pub fn install_hooks(exe_path: &str) -> anyhow::Result<()> {
 }
 
 pub fn install_mcp_server(exe_path: &str) -> anyhow::Result<()> {
-    let path = get_claude_json_path();
+    install_mcp_server_at(get_claude_json_path(), exe_path)
+}
+
+fn install_mcp_server_at(path: PathBuf, exe_path: &str) -> anyhow::Result<()> {
+    // `CLAUDE_CONFIG_DIR` may name a directory the host has not created yet (#1193).
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
     let mut val = super::read_json_config(&path)?;
 
     let obj = val
@@ -664,23 +671,30 @@ pub fn install_mcp_server(exe_path: &str) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// The MCP-only install creates the config dir too (#1193 review).
+    #[test]
+    fn registers_the_mcp_server_in_a_config_dir_not_created_yet() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("profile").join(".claude.json");
+        super::install_mcp_server_at(path.clone(), "/x/contexere").expect("install");
+        let written = std::fs::read_to_string(&path).expect("written");
+        assert!(written.contains("--mcp"), "{written}");
+    }
+
     /// Both files follow `CLAUDE_CONFIG_DIR`, and nothing moves without it (#1193).
     #[test]
-    fn config_files_follow_claude_config_dir() {
+    fn resolves_config_files_from_claude_config_dir() {
         use std::path::PathBuf;
-        let home = PathBuf::from("/h");
+        let (home, cfg) = (PathBuf::from("h"), PathBuf::from("cfg"));
         assert_eq!(
-            super::paths_for(Some(PathBuf::from("/cfg")), home.clone()),
-            (
-                PathBuf::from("/cfg/settings.json"),
-                PathBuf::from("/cfg/.claude.json")
-            )
+            super::paths_for(Some(cfg.clone()), home.clone()),
+            (cfg.join("settings.json"), cfg.join(".claude.json"))
         );
         assert_eq!(
-            super::paths_for(None, home),
+            super::paths_for(None, home.clone()),
             (
-                PathBuf::from("/h/.claude/settings.json"),
-                PathBuf::from("/h/.claude.json")
+                home.join(".claude").join("settings.json"),
+                home.join(".claude.json")
             )
         );
     }

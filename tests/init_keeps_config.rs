@@ -17,6 +17,7 @@ fn assert_init_leaves_alone(flag: &str, config: &str) {
     let output = Command::new(env!("CARGO_BIN_EXE_contexere"))
         .args(["init", flag])
         .env("HOME", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("CONTEXERE_DB_PATH", home.path().join("d.db"))
         .output()
         .expect("run init");
@@ -62,11 +63,34 @@ fn exits_0_after_a_clean_install() {
     let status = Command::new(env!("CARGO_BIN_EXE_contexere"))
         .args(["init", "--gemini"])
         .env("HOME", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("CONTEXERE_DB_PATH", home.path().join("d.db"))
         .output()
         .expect("run init")
         .status;
     assert_eq!(status.code(), Some(0));
+}
+
+/// Installs where `CLAUDE_CONFIG_DIR` points, creating it, and leaves `~` alone (#1193).
+#[test]
+fn installs_into_a_claude_config_dir_that_does_not_exist_yet() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let profile = home.path().join("profile");
+    let output = Command::new(env!("CARGO_BIN_EXE_contexere"))
+        .args(["init", "--claude"])
+        .env("HOME", home.path())
+        .env("CLAUDE_CONFIG_DIR", &profile)
+        .env("CONTEXERE_DB_PATH", home.path().join("d.db"))
+        .output()
+        .expect("run init");
+
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let settings = std::fs::read_to_string(profile.join("settings.json")).expect("settings");
+    assert!(settings.contains("--post-hook"), "{settings}");
+    let mcp = std::fs::read_to_string(profile.join(".claude.json")).expect(".claude.json");
+    assert!(mcp.contains("--mcp"), "{mcp}");
+    assert!(!home.path().join(".claude.json").exists());
+    assert!(!home.path().join(".claude").exists());
 }
 
 /// Needs no network and no Pi, which is what every fresh machine looks like (#984, #994).
@@ -122,6 +146,7 @@ fn replaces_the_openclaw_plugin_under_the_old_id() {
     let output = Command::new(env!("CARGO_BIN_EXE_contexere"))
         .args(["init", "--openclaw"])
         .env("HOME", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("CONTEXERE_DB_PATH", home.path().join("d.db"))
         .output()
         .expect("run init");
@@ -151,6 +176,7 @@ fn replaces_the_hermes_plugin_under_the_old_name() {
     let output = Command::new(env!("CARGO_BIN_EXE_contexere"))
         .args(["init", "--hermes"])
         .env("HOME", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("CONTEXERE_DB_PATH", home.path().join("d.db"))
         .output()
         .expect("run init");
@@ -178,6 +204,7 @@ fn keeps_the_old_hermes_plugin_while_the_config_still_names_it() {
     let output = Command::new(env!("CARGO_BIN_EXE_contexere"))
         .args(["init", "--hermes"])
         .env("HOME", home.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
         .env("CONTEXERE_DB_PATH", home.path().join("d.db"))
         .output()
         .expect("run init");

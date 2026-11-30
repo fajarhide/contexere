@@ -936,7 +936,7 @@ mod old_agent_id_tests {
 
     /// The legend names tools that exist and fits its column (#1192).
     #[test]
-    fn tier_legend_names_live_tools_and_fits_45_columns() {
+    fn names_live_tools_in_a_tier_legend_under_45_columns() {
         use super::Tier;
         for tier in [Tier::Full, Tier::HandoffFirst, Tier::McpOnly] {
             let label = tier.label();
