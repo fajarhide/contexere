@@ -235,9 +235,7 @@ impl AgentIntegration for ClaudeIntegration {
         let mcp_path = dirs::home_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("Library/Application Support/Claude/claude_desktop_config.json");
-        let mcpa_path = dirs::home_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join(".claude.json");
+        let mcpa_path = get_claude_json_path();
 
         let mut mcp_found = false;
         for p in &[&mcp_path, &mcpa_path] {
@@ -281,15 +279,33 @@ impl AgentIntegration for ClaudeIntegration {
 }
 
 pub fn get_settings_path() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".claude/settings.json")
+    config_paths().0
 }
 
 pub fn get_claude_json_path() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".claude.json")
+    config_paths().1
+}
+
+/// `settings.json` and `.claude.json` where Claude Code reads them. With
+/// `CLAUDE_CONFIG_DIR` set both live in that directory, so writing under `~`
+/// installs into files the host never opens (#1193). Empty counts as unset.
+fn config_paths() -> (PathBuf, PathBuf) {
+    paths_for(
+        std::env::var_os("CLAUDE_CONFIG_DIR")
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from),
+        dirs::home_dir().unwrap_or_else(|| PathBuf::from(".")),
+    )
+}
+
+fn paths_for(config_dir: Option<PathBuf>, home: PathBuf) -> (PathBuf, PathBuf) {
+    match config_dir {
+        Some(dir) => (dir.join("settings.json"), dir.join(".claude.json")),
+        None => (
+            home.join(".claude/settings.json"),
+            home.join(".claude.json"),
+        ),
+    }
 }
 
 pub fn initialize_settings() -> anyhow::Result<(PathBuf, Value)> {
@@ -648,6 +664,27 @@ pub fn install_mcp_server(exe_path: &str) -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    /// Both files follow `CLAUDE_CONFIG_DIR`, and nothing moves without it (#1193).
+    #[test]
+    fn config_files_follow_claude_config_dir() {
+        use std::path::PathBuf;
+        let home = PathBuf::from("/h");
+        assert_eq!(
+            super::paths_for(Some(PathBuf::from("/cfg")), home.clone()),
+            (
+                PathBuf::from("/cfg/settings.json"),
+                PathBuf::from("/cfg/.claude.json")
+            )
+        );
+        assert_eq!(
+            super::paths_for(None, home),
+            (
+                PathBuf::from("/h/.claude/settings.json"),
+                PathBuf::from("/h/.claude.json")
+            )
+        );
+    }
+
     /// #876: `init --uninstall` takes our server under both names, wherever it is.
     #[test]
     fn uninstall_removes_both_server_names_everywhere() {
