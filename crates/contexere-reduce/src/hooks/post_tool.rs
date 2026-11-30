@@ -2245,8 +2245,15 @@ Ran 6 tests across 1 file. [4.00ms]
     /// The omitted count excludes OMNI's own banner lines (#301).
     #[test]
     fn the_omitted_count_ignores_omnis_own_banner() {
+        // Error rows make the kubectl distiller keep 8 of 20, a Soft cut; rows
+        // with nothing scored now pass through whole (#1191).
         let rows: Vec<String> = (0..20)
-            .map(|i| format!("context-{i:02}-cluster-name"))
+            .map(|i| {
+                format!(
+                    "context-{i:02}-cluster-{}",
+                    if i < 8 { "Error" } else { "ready" }
+                )
+            })
             .collect();
         let content = format!("{}\n", rows.join("\n"));
         let payload = json!({
