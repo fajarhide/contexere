@@ -2258,7 +2258,8 @@ Ran 6 tests across 1 file. [4.00ms]
         let content = format!("{}\n", rows.join("\n"));
         let payload = json!({
             "tool_name": "Bash",
-            "tool_input": {"command": "kubectl describe node"},
+            // Not `describe`, which passes through since #1196.
+            "tool_input": {"command": "kubectl apply -f k8s/"},
             "tool_response": bash_response(&content),
         })
         .to_string();
