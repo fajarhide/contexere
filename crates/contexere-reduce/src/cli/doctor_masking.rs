@@ -65,14 +65,22 @@ fn mask_entries(config: &Value) -> usize {
 /// Claude Code, from the user settings. `project_has_mask` says the current
 /// project's own settings carry mask entries, which the host ignores.
 pub fn decide_claude(user: &Value, project_has_mask: bool) -> (Masking, String) {
+    let (masking, mut detail) = decide_claude_user(user);
+    if project_has_mask {
+        if !detail.is_empty() {
+            detail.push_str(", ");
+        }
+        detail.push_str(
+            "mask entries in this project's .claude/settings are ignored, move them to user settings",
+        );
+    }
+    (masking, detail)
+}
+
+fn decide_claude_user(user: &Value) -> (Masking, String) {
     let entries = mask_entries(user);
     if entries == 0 {
-        let detail = if project_has_mask {
-            "mask entries in this project's .claude/settings are ignored, move them to user settings"
-        } else {
-            ""
-        };
-        return (Masking::Off, detail.to_string());
+        return (Masking::Off, String::new());
     }
     let mut missing = Vec::new();
     if user.pointer("/sandbox/enabled").and_then(Value::as_bool) != Some(true) {
@@ -254,6 +262,18 @@ mod tests {
     #[test]
     fn claude_empty_settings_are_off() {
         assert_eq!(decide_claude(&Value::Null, false).0, Masking::Off);
+    }
+
+    #[test]
+    fn claude_project_mask_is_flagged_even_when_user_masking_is_on() {
+        let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env()}},
+            "network":{"tlsTerminate":{}}});
+        let (m, d) = decide_claude(&user, true);
+        assert_eq!(m, Masking::On);
+        assert!(
+            d.starts_with("1 mask entry") && d.contains("ignored"),
+            "{d}"
+        );
     }
 
     #[test]
