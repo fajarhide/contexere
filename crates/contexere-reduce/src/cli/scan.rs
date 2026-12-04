@@ -9,7 +9,10 @@ use crate::scan::transcripts::Agent;
 use crate::scan::{ScanOptions, report, run_scan};
 
 const FLAGS: super::Flags = &[
-    ("--agent <name>", "claude, codex or gemini (default all)"),
+    (
+        "--agent <name>",
+        "claude, codex, gemini or all (default all)",
+    ),
     ("--since <date>", "Only sessions on or after YYYY-MM-DD"),
     ("--session <file>", "Scan one transcript file"),
     (
@@ -20,13 +23,21 @@ const FLAGS: super::Flags = &[
 ];
 
 fn usage() -> &'static str {
-    "USAGE:\n  contexere scan [--agent <name>] [--since <date>] [--session <file>] [--report <file>] [--json]"
+    "USAGE:\n  contexere scan [--agent claude|codex|gemini|all] [--since <date>] [--session <file>] [--report <file>] [--json]"
 }
 
 fn parse(args: &[String]) -> Result<ScanOptions, String> {
     super::check_flags("scan", args, FLAGS).map_err(|e| e.to_string())?;
+    for f in ["--agent", "--since", "--session", "--report"] {
+        // A value that is missing or is itself a flag would be taken as the value.
+        if super::has_flag(args, f)
+            && super::flag_value(args, f).is_none_or(|v| v.starts_with("--"))
+        {
+            return Err(format!("`{f}` needs a value"));
+        }
+    }
     let agents = match super::flag_value(args, "--agent") {
-        None => vec![Agent::Claude, Agent::Codex, Agent::Gemini],
+        None | Some("all") => vec![Agent::Claude, Agent::Codex, Agent::Gemini],
         Some("claude") => vec![Agent::Claude],
         Some("codex") => vec![Agent::Codex],
         Some("gemini") => vec![Agent::Gemini],

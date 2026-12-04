@@ -1,5 +1,7 @@
 //! `contexere scan` end to end: the report names the route and fix, never the value.
 
+#![cfg(unix)]
+
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -127,6 +129,45 @@ fn bad_flag_exits_2() {
     let out = scan(home.path(), &["--agnt", "claude"]);
     assert_eq!(out.status.code(), Some(2));
     assert!(text(&out.stderr).contains("USAGE"), "{}", text(&out.stderr));
+}
+
+#[test]
+fn bad_values_exit_2_and_write_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    fixture(home.path());
+    let cwd = tempfile::tempdir().unwrap();
+    let cases: [&[&str]; 5] = [
+        &["--since", "2026-13-40"],
+        &["--agent", "cursor"],
+        &["--report", "--json"],
+        &["--report"],
+        &["--since", "--json"],
+    ];
+    for args in cases {
+        let out = Command::new(env!("CARGO_BIN_EXE_contexere"))
+            .arg("scan")
+            .args(args)
+            .current_dir(cwd.path())
+            .env("HOME", home.path())
+            .env("CONTEXERE_HOME", home.path().join(".contexere"))
+            .env("CONTEXERE_DB_PATH", home.path().join("c.db"))
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(text(&out.stderr).contains("USAGE"), "{args:?}");
+    }
+    assert_eq!(std::fs::read_dir(cwd.path()).unwrap().count(), 0);
+    assert!(!home.path().join(".contexere/scan").exists());
+}
+
+#[test]
+fn agent_all_is_accepted() {
+    let home = tempfile::tempdir().unwrap();
+    assert_eq!(
+        scan(home.path(), &["--agent", "all"]).status.code(),
+        Some(0)
+    );
 }
 
 #[test]
