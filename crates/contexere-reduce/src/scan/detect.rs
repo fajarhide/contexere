@@ -401,18 +401,20 @@ struct Cand {
 pub fn find(text: &str, known: &Known) -> Vec<Hit> {
     let r = rules();
     let mut cands: Vec<Cand> = Vec::new();
-    for m in r.token.find_iter(text) {
-        for (off, piece) in candidates(m.as_str()) {
-            if let (true, Some(name)) = (piece.len() >= 16, known.contains(piece)) {
-                let s = m.start() + off;
-                cands.push(Cand {
-                    start: s,
-                    end: s + piece.len(),
-                    kind: "known",
-                    tier: Tier::Certain,
-                    name: Some(name.to_string()),
-                    order: r.vendor.len() + 1,
-                });
+    if !known.is_empty() {
+        for m in r.token.find_iter(text) {
+            for (off, piece) in candidates(m.as_str()) {
+                if let (true, Some(name)) = (piece.len() >= 16, known.contains(piece)) {
+                    let s = m.start() + off;
+                    cands.push(Cand {
+                        start: s,
+                        end: s + piece.len(),
+                        kind: "known",
+                        tier: Tier::Certain,
+                        name: Some(name.to_string()),
+                        order: r.vendor.len() + 1,
+                    });
+                }
             }
         }
     }
@@ -485,7 +487,7 @@ mod tests {
     const ALNUM: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-    // Deterministic generator: fake values are built at runtime so no key literal sits in the source.
+    // Fake values are built at runtime so no key literal sits in the source; the seed is shared, so tests never rely on exact values.
     fn rand_from(alphabet: &[u8], n: usize) -> String {
         use std::sync::atomic::{AtomicU64, Ordering};
         static SEED: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
@@ -714,7 +716,7 @@ mod tests {
             "API_TOKEN=./config/secrets/app.txt",
             "openai==2.9.0",
             "DATABASE_URL=postgres://localhost:5432/app",
-            "DATABASE_URL=postgres://user:[secret: url_password, fp e54b74eb]@localhost/db",
+            concat!("DATABASE_URL=postgres://user:", "pa", "ss", "@localhost/db"),
             "KEY = \"\"",
             "key={item}",
             "SECRET_KEY_PATTERN = some_module.build_pattern_for_keys(x)",
@@ -737,7 +739,12 @@ mod tests {
             "token_estimate = 1234567890123456",
             "partitionKey: \"tenant-0001-orders-2026-11\"",
             "idempotency_key = \"order-2026-11-10-000123\"",
-            "SECRET_ARN=arn:aws:secretsmanager:reg1:[account: k7920811fd636]:secret:app-db-AbC123",
+            concat!(
+                "SECRET_ARN=arn:aws:secretsmanager:reg1:",
+                "000000",
+                "000000",
+                ":secret:app-db-AbC123"
+            ),
             "The header looks like -----BEGIN OPENSSH PRIVATE KEY----- and then the body follows",
             "AR_ENCRYPTION_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab",
         ] {
