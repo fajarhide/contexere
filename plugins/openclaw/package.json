@@ -14,7 +14,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
-    "openclaw": "^2026.9.6",
+    "openclaw": "^2026.12.2",
     "typescript": "^7.0.2"
   },
   "openclaw": {
