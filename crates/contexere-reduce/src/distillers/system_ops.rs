@@ -3157,7 +3157,11 @@ mod tests {
                 redact_in_place(&line).is_none(),
                 "{pw} is a placeholder (#1210)"
             );
+            let assigned = format!("DATABASE_URL=postgres://user:{pw}@localhost/db");
+            assert!(redact_in_place(&assigned).is_none(), "{pw} under a key (#1210)");
         }
+        let assigned = format!("DATABASE_URL=postgres://user:k8Q2v{}@localhost/db", "Lm4z".repeat(2));
+        assert!(redact_in_place(&assigned).is_some(), "a real one under a key is hidden");
         let real = format!("postgres://user:k8Q2v{}@localhost/db", "Lm4z".repeat(2));
         let (out, n) = redact_in_place(&real).expect("a real-looking password is hidden");
         assert_eq!(n, 1);
