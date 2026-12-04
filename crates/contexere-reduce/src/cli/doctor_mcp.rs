@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -25,20 +25,26 @@ fn result(status: &'static str, detail: impl Into<String>) -> (&'static str, Str
 /// Probe every configured server, in parallel, so the whole check takes about one
 /// timeout however many servers there are.
 pub fn probe_all(timeout: Duration) -> Vec<Probe> {
-    let found: Vec<(String, String, Value)> = crate::agents::all_integrations()
-        .iter()
-        .filter_map(|host| {
-            let (path, key) = host.mcp_config()?;
-            Some(
-                super::carry::servers(&path, key)
-                    .into_iter()
-                    .map(|(name, spec)| (host.name().to_string(), name, spec))
-                    .collect::<Vec<_>>(),
-            )
-        })
-        .flatten()
-        .collect();
-    std::thread::scope(|s| {
+    let mut broken = Vec::new();
+    let mut found: Vec<(String, String, Value)> = Vec::new();
+    for host in crate::agents::all_integrations() {
+        let Some((path, key)) = host.mcp_config() else {
+            continue;
+        };
+        match super::carry::servers(&path, key) {
+            Ok(list) => found.extend(
+                list.into_iter()
+                    .map(|(name, spec)| (host.name().to_string(), name, spec)),
+            ),
+            Err(what) => broken.push(Probe {
+                host: host.name().to_string(),
+                server: String::new(),
+                status: "failed",
+                detail: format!("MCP config {what}"),
+            }),
+        }
+    }
+    let mut probes = std::thread::scope(|s| {
         let jobs: Vec<_> = found
             .iter()
             .map(|(_, _, spec)| s.spawn(move || probe_server(spec, timeout)))
@@ -57,8 +63,10 @@ pub fn probe_all(timeout: Duration) -> Vec<Probe> {
                     detail,
                 }
             })
-            .collect()
-    })
+            .collect::<Vec<_>>()
+    });
+    probes.extend(broken);
+    probes
 }
 
 pub fn render(probes: &[Probe]) -> String {
@@ -87,7 +95,13 @@ fn missing_env(spec: &Value) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter_map(|n| n.as_str())
-        .filter(|n| std::env::var_os(n).is_none_or(|v| v.is_empty()))
+        .filter(|n| {
+            let configured = spec
+                .pointer(&format!("/env/{n}"))
+                .and_then(|v| v.as_str())
+                .is_some_and(|v| !v.is_empty());
+            !configured && std::env::var_os(n).is_none_or(|v| v.is_empty())
+        })
         .map(String::from)
         .collect();
     if let Some(env) = spec.get("env").and_then(|e| e.as_object()) {
@@ -117,6 +131,7 @@ pub fn probe_server(spec: &Value, timeout: Duration) -> (&'static str, String) {
         );
     }
     let mut cmd = Command::new(command);
+    cmd.env_clear().envs(crate::guard::env::sanitize_env());
     if let Some(args) = spec.get("args").and_then(|a| a.as_array()) {
         cmd.args(args.iter().filter_map(|a| a.as_str()));
     }
@@ -167,7 +182,7 @@ fn converse(child: &mut std::process::Child, timeout: Duration) -> Result<usize,
     let (tx, rx) = mpsc::channel::<Value>();
     // Detached: it ends when the child's stdout closes, which the kill causes.
     std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        for line in BufReader::new(stdout.take(crate::guard::limits::MCP_PROBE_MAX_BYTES)).lines().map_while(Result::ok) {
             if let Ok(v) = serde_json::from_str::<Value>(&line)
                 && tx.send(v).is_err()
             {
@@ -179,6 +194,9 @@ fn converse(child: &mut std::process::Child, timeout: Duration) -> Result<usize,
     let reply = |id: u64| -> Result<Value, Fail> {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(Fail::Timeout);
+            }
             match rx.recv_timeout(left) {
                 Ok(v) if v.get("id") == Some(&json!(id)) => return Ok(v),
                 Ok(_) => continue,
@@ -222,18 +240,48 @@ done"#;
         json!({"command":"sh","args":["-c", script]})
     }
 
+    const T: Duration = Duration::from_millis(1500);
+
     #[test]
-    fn good_exiting_and_hanging_servers_report_three_different_lines_within_the_timeout() {
-        let timeout = Duration::from_millis(1500);
+    fn a_good_server_reports_its_tool_count() {
+        assert_eq!(probe_server(&sh(GOOD), T), ("reachable", "2 tools".to_string()));
+    }
+
+    #[test]
+    fn a_server_that_exits_is_reported_as_exited() {
+        assert_eq!(
+            probe_server(&sh("exit 3"), T),
+            ("failed", "exited before answering".to_string())
+        );
+    }
+
+    #[test]
+    fn a_hanging_server_times_out_and_returns_in_time() {
         let started = Instant::now();
-        let good = probe_server(&sh(GOOD), timeout);
-        let exits = probe_server(&sh("exit 3"), timeout);
-        let hangs = probe_server(&sh("exec sleep 30"), timeout);
-        assert_eq!(good, ("reachable", "2 tools".to_string()));
-        assert_eq!(exits, ("failed", "exited before answering".to_string()));
-        assert_eq!(hangs.0, "failed");
-        assert!(hangs.1.starts_with("no answer within"), "{hangs:?}");
+        let (status, detail) = probe_server(&sh("exec sleep 30"), T);
+        assert_eq!(status, "failed");
+        assert!(detail.starts_with("no answer within"), "{detail}");
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_server_flooding_unrelated_messages_still_times_out() {
+        let started = Instant::now();
+        let (status, detail) = probe_server(
+            &sh(r#"while true; do echo '{"jsonrpc":"2.0","method":"noise"}'; done"#),
+            T,
+        );
+        assert_eq!(status, "failed");
+        assert!(detail.starts_with("no answer within"), "{detail}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_key_supplied_by_the_servers_own_env_is_not_missing() {
+        let mut spec = sh(GOOD);
+        spec["env_vars"] = json!(["CONTEXERE_TEST_SURELY_UNSET_VAR"]);
+        spec["env"] = json!({"CONTEXERE_TEST_SURELY_UNSET_VAR": "x"});
+        assert_eq!(probe_server(&spec, T).0, "reachable");
     }
 
     #[test]

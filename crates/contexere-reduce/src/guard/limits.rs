@@ -91,6 +91,10 @@ pub fn check_input(input: &str) -> InputCheck {
 /// before killing it (#1095). Servers run in parallel, so this bounds the whole check.
 pub const MCP_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// The most `doctor --mcp` reads from one server's stdout, so a chatty server cannot
+/// fill memory before the timeout fires (#1095).
+pub const MCP_PROBE_MAX_BYTES: u64 = 1024 * 1024;
+
 #[cfg(test)]
 mod tests {
     use super::*;

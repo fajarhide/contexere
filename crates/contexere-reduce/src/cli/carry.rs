@@ -69,12 +69,13 @@ fn read_config(path: &Path) -> Result<Option<serde_json::Value>, String> {
     parsed.map(Some).ok_or_else(|| "does not parse".to_string())
 }
 
-/// Every server under `key` except Contexere's own, as written in the file.
-pub fn servers(path: &Path, key: &str) -> Vec<(String, serde_json::Value)> {
-    let Ok(Some(config)) = read_config(path) else {
-        return Vec::new();
+/// Every server under `key` except Contexere's own, as written in the file. `Err`
+/// is a safe reason the file could not be used.
+pub fn servers(path: &Path, key: &str) -> Result<Vec<(String, serde_json::Value)>, String> {
+    let Some(config) = read_config(path)? else {
+        return Ok(Vec::new());
     };
-    config
+    Ok(config
         .get(key)
         .and_then(|s| s.as_object())
         .map(|m| {
@@ -83,7 +84,7 @@ pub fn servers(path: &Path, key: &str) -> Vec<(String, serde_json::Value)> {
                 .map(|(n, s)| (n.clone(), s.clone()))
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default())
 }
 
 /// The servers in one host's config file. An absent file, or one without `key`,
@@ -99,6 +100,7 @@ pub fn rows_for(host: &str, path: &Path, key: &str) -> Vec<ServerRow> {
         }];
     }
     servers(path, key)
+        .unwrap_or_default()
         .into_iter()
         .map(|(name, server)| {
             let (transport, target) = match (url_of(&server), command_of(&server)) {
