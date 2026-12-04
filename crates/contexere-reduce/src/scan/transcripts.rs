@@ -244,7 +244,7 @@ fn claude_line(
 /// Every string in a nested document: output-like keys are tool output, the rest the agent's text.
 fn generic_walk(key: &str, v: &Value, day: Option<NaiveDate>, f: &mut impl FnMut(Event)) {
     match v {
-        Value::String(s) => {
+        Value::String(_) => {
             let route = if matches!(
                 key,
                 "output" | "stdout" | "stderr" | "result" | "tool_output"
@@ -258,7 +258,8 @@ fn generic_walk(key: &str, v: &Value, day: Option<NaiveDate>, f: &mut impl FnMut
             };
             f(Event {
                 route,
-                text: s.clone(),
+                // JSON-escaped like the Claude path, so one multi-line key has one fingerprint everywhere.
+                text: dump(v),
                 day,
             });
         }
@@ -431,17 +432,28 @@ mod tests {
         assert_eq!(ev.len(), 3); // the timestamp string is walked too
         assert!(
             ev.iter()
-                .any(|e| e.route == Route::Assistant && e.text == "hi")
+                .any(|e| e.route == Route::Assistant && e.text == "\"hi\"")
         );
         assert!(
             ev.iter()
-                .any(|e| matches!(e.route, Route::ToolOutput { .. }) && e.text == "listing")
+                .any(|e| matches!(e.route, Route::ToolOutput { .. }) && e.text == "\"listing\"")
         );
         assert_eq!(ev[0].day, NaiveDate::from_ymd_opt(2026, 12, 2));
         let g = write(d.path(), "g.json", br#"{"messages":[{"content":"yo"}]}"#);
         let (ev, bad) = events(Agent::Gemini, &g);
         assert_eq!((ev.len(), bad), (1, 0));
         assert_eq!(ev[0].route, Route::Assistant);
+    }
+
+    #[test]
+    fn codex_multiline_value_is_escaped_like_claude() {
+        let d = tempfile::tempdir().unwrap();
+        let pem = format!("A=b\n{}\nC", "x".repeat(20));
+        let c = serde_json::json!({"payload": {"output": pem}}).to_string();
+        let p = write(d.path(), "c.jsonl", c.as_bytes());
+        let (ev, _) = events(Agent::Codex, &p);
+        assert!(ev.iter().any(|e| e.text.contains("b\\n")));
+        assert!(ev.iter().all(|e| !e.text.contains('\n')));
     }
 
     #[test]
