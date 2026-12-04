@@ -40,6 +40,9 @@ pub enum Route {
     Metadata,
 }
 
+/// The route text of a prompt that never left the machine; the report groups on it.
+pub const BLOCKED_ROUTE: &str = "you pasted it, blocked before sending (local copy only)";
+
 impl Route {
     /// The command is masked before it is cut, so no key value reaches a report.
     pub fn describe(&self, known: &Known) -> String {
@@ -48,7 +51,12 @@ impl Route {
                 tool,
                 command: Some(c),
             } => {
-                format!("tool output ({tool}: {})", cut(&mask(c, known), 40))
+                // Controls go before the cut so an escape sequence cannot reach the terminal.
+                let clean: String = mask(c, known)
+                    .chars()
+                    .map(|ch| if ch.is_control() { ' ' } else { ch })
+                    .collect();
+                format!("tool output ({tool}: {})", cut(&clean, 40))
             }
             Route::ToolOutput {
                 tool,
@@ -59,24 +67,58 @@ impl Route {
                 command: None,
             } => format!("tool output ({tool})"),
             Route::Pasted => "you pasted it".into(),
-            Route::Blocked => "you pasted it, blocked before sending (local copy only)".into(),
+            Route::Blocked => BLOCKED_ROUTE.into(),
             Route::Assistant => "the agent wrote it".into(),
             Route::Metadata => "transcript metadata".into(),
         }
     }
 }
 
+/// Byte ranges to hide: detector hits, plus every known value, which the detector may tokenize
+/// differently (a password with `?` or `!`).
+fn mask_ranges(text: &str, known: &Known) -> Vec<(usize, usize, String)> {
+    let mut out: Vec<(usize, usize, String)> = detect::find(text, known)
+        .into_iter()
+        .map(|h| (h.start, h.end, h.kind.to_string()))
+        .collect();
+    if known.is_empty() {
+        return out;
+    }
+    let sep = |c: char| matches!(c, '"' | '\'' | '=' | ':' | '@');
+    for tok in text.split_whitespace() {
+        // A token is a subslice of `text`, so its offset is the pointer difference.
+        let t0 = tok.as_ptr() as usize - text.as_ptr() as usize;
+        // Every cut between separators, so a value holding `:` or `@` still matches whole.
+        let mut cuts: Vec<usize> = vec![0, tok.len()];
+        for (i, c) in tok.char_indices().filter(|&(_, c)| sep(c)) {
+            cuts.extend([i, i + c.len_utf8()]);
+        }
+        cuts.sort_unstable();
+        cuts.dedup();
+        cuts.truncate(48);
+        for (n, &a) in cuts.iter().enumerate() {
+            for &b in &cuts[n + 1..] {
+                if b > a && tok.get(a..b).is_some_and(|p| known.contains(p).is_some()) {
+                    out.push((t0 + a, t0 + b, "known".into()));
+                }
+            }
+        }
+    }
+    out
+}
+
 fn mask(text: &str, known: &Known) -> String {
-    let mut hits = detect::find(text, known);
-    hits.sort_by_key(|h| h.start);
+    let mut hits = mask_ranges(text, known);
+    // Longest first at a start, so a wider range wins over one inside it.
+    hits.sort_by_key(|h| (h.0, std::cmp::Reverse(h.1)));
     let (mut out, mut at) = (String::new(), 0);
-    for h in hits {
-        if h.start < at {
+    for (start, end, kind) in hits {
+        if start < at {
             continue;
         }
-        out.push_str(text.get(at..h.start).unwrap_or_default());
-        out.push_str(&format!("[{}]", h.kind));
-        at = h.end;
+        out.push_str(text.get(at..start).unwrap_or_default());
+        out.push_str(&format!("[{kind}]"));
+        at = end;
     }
     out.push_str(text.get(at..).unwrap_or_default());
     out
@@ -158,7 +200,9 @@ pub fn agent_files(agent: Agent, home: &Path, config_dir: Option<&Path>) -> Foun
 }
 
 fn day_of(v: &Value) -> Option<NaiveDate> {
-    NaiveDate::parse_from_str(v.get("timestamp")?.as_str()?.get(..10)?, "%Y-%m-%d").ok()
+    ["timestamp", "createTime", "time"]
+        .iter()
+        .find_map(|k| NaiveDate::parse_from_str(v.get(k)?.as_str()?.get(..10)?, "%Y-%m-%d").ok())
 }
 
 fn blocks(content: &Value) -> Vec<&Value> {
@@ -250,6 +294,8 @@ fn claude_line(
 
 /// Every string in a nested document: output-like keys are tool output, the rest the agent's text.
 fn generic_walk(key: &str, v: &Value, day: Option<NaiveDate>, f: &mut impl FnMut(Event)) {
+    // A message object carries its own date, which beats the one inherited from outside.
+    let day = day_of(v).or(day);
     match v {
         Value::String(_) => {
             let route = if matches!(
@@ -546,6 +592,66 @@ mod tests {
                 .windows(12)
                 .any(|w| d.contains(std::str::from_utf8(w).unwrap()))
         );
+    }
+
+    // An .env value with `?` and `!`, built at runtime, loaded the way a real scan does.
+    fn known_with(value: &str) -> (tempfile::TempDir, Known) {
+        let d = tempfile::tempdir().unwrap();
+        fs::write(d.path().join(".env"), format!("DB_PASS={value}\n")).unwrap();
+        let cfg = crate::guard::config::ScanConfig {
+            known_sources: vec![d.path().display().to_string()],
+            ..Default::default()
+        };
+        let k = crate::scan::known::load_known(&cfg, d.path());
+        (d, k)
+    }
+
+    #[test]
+    fn describe_masks_a_known_value_the_detector_splits() {
+        let value = format!("{}?x!{}", "Qw7rT2yU", "pL9zK4mN");
+        let (_d, known) = known_with(&value);
+        assert!(!known.is_empty());
+        for cmd in [
+            format!("curl -u admin:{value} host"),
+            format!("psql postgres://u:{value}@h/db"),
+            format!("x '{value}' y"),
+        ] {
+            let r = Route::ToolOutput {
+                tool: "Bash".into(),
+                command: Some(cmd),
+            };
+            let d = r.describe(&known);
+            assert!(
+                !value
+                    .as_bytes()
+                    .windows(8)
+                    .any(|w| d.contains(std::str::from_utf8(w).unwrap())),
+                "a window of the value survived"
+            );
+        }
+    }
+
+    #[test]
+    fn describe_replaces_control_characters() {
+        let r = Route::ToolOutput {
+            tool: "Bash".into(),
+            command: Some("echo \u{1b}[31mred\u{1b}[0m\nnext".into()),
+        };
+        let d = r.describe(&Known::empty());
+        assert!(!d.chars().any(char::is_control));
+        assert!(d.contains("red"));
+    }
+
+    #[test]
+    fn gemini_json_messages_carry_their_own_day() {
+        let d = tempfile::tempdir().unwrap();
+        let body = r#"{"messages":[{"timestamp":"2026-12-02T10:00:00Z","content":"a"},{"content":"undated"}]}"#;
+        let p = write(d.path(), "s.json", body.as_bytes());
+        let (ev, _) = events(Agent::Gemini, &p);
+        let dated = ev.iter().find(|e| e.text.contains("\"a\"")).unwrap();
+        assert_eq!(dated.day, NaiveDate::from_ymd_opt(2026, 12, 2));
+        let undated = ev.iter().find(|e| e.text.contains("undated")).unwrap();
+        assert_eq!(undated.day, None);
     }
 
     #[test]

@@ -16,7 +16,7 @@ use chrono::NaiveDate;
 use crate::guard::config::ScanConfig;
 use detect::Tier;
 use known::{Known, load_known};
-use transcripts::{Agent, Found, agent_files, for_each_event};
+use transcripts::{Agent, BLOCKED_ROUTE, Found, agent_files, for_each_event};
 
 pub struct ScanOptions {
     pub agents: Vec<Agent>,
@@ -38,6 +38,13 @@ pub struct Finding {
     pub last: Option<NaiveDate>,
     pub ignored: bool,
     pub known_source: Option<String>,
+}
+
+impl Finding {
+    /// Every route was a prompt the user's hook refused, so the value never reached the provider.
+    pub fn blocked_only(&self) -> bool {
+        !self.routes.is_empty() && self.routes.iter().all(|r| r == BLOCKED_ROUTE)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,12 +72,12 @@ impl ScanResult {
             .collect()
     }
 
-    /// Public-tier keys and ignored fingerprints do not fail a scan.
+    /// Public-tier keys, ignored fingerprints and values only ever blocked do not fail a scan.
     pub fn exit_code(&self) -> i32 {
         i32::from(
             self.findings
                 .iter()
-                .any(|f| !f.ignored && f.tier != Tier::Public),
+                .any(|f| !f.ignored && f.tier != Tier::Public && !f.blocked_only()),
         )
     }
 }
@@ -82,6 +89,9 @@ fn merge(into: &mut HashMap<String, Finding>, from: HashMap<String, Finding>) {
                 into.insert(fp, f);
             }
             Some(a) => {
+                if f.tier.rank() < a.tier.rank() {
+                    a.tier = f.tier;
+                }
                 a.routes.extend(f.routes);
                 a.sessions += f.sessions;
                 a.count += f.count;
@@ -128,6 +138,10 @@ fn scan_file(
                 first: None,
                 last: None,
             });
+            // The strongest tier wins, so a public hit seen first cannot hide a secret one.
+            if h.tier.rank() < f.tier.rank() {
+                f.tier = h.tier;
+            }
             f.count += 1;
             f.routes.insert(route.clone());
             f.first = [f.first, ev.day].into_iter().flatten().min();
@@ -368,5 +382,47 @@ mod tests {
         assert_eq!(r.findings.len(), 1);
         assert_eq!(r.findings[0].tier, Tier::Public);
         assert_eq!(r.exit_code(), 0);
+    }
+
+    fn tiered(tier: Tier, route: &str) -> Finding {
+        Finding {
+            kind: "github",
+            tier,
+            fp: "aaaa1111".into(),
+            routes: BTreeSet::from([route.to_string()]),
+            sessions: 1,
+            count: 1,
+            first: None,
+            last: None,
+            ignored: false,
+            known_source: None,
+        }
+    }
+
+    #[test]
+    fn merge_keeps_the_strongest_tier() {
+        let mut into = HashMap::from([("f".to_string(), tiered(Tier::Public, "a"))]);
+        merge(
+            &mut into,
+            HashMap::from([("f".to_string(), tiered(Tier::Certain, "b"))]),
+        );
+        assert_eq!(into["f"].tier, Tier::Certain);
+    }
+
+    #[test]
+    fn blocked_only_does_not_fail_the_scan() {
+        let mut r = ScanResult {
+            coverage: vec![(Agent::Claude, Coverage::Sessions(1))],
+            findings: vec![tiered(Tier::Certain, BLOCKED_ROUTE)],
+            unreadable_lines: 0,
+            since: None,
+        };
+        assert_eq!(r.exit_code(), 0);
+        let text = report::render_text(&r);
+        assert!(text.contains("Blocked before sending"));
+        assert!(text.contains("No secrets reached"));
+        assert_eq!(report::render_json(&r)["findings"][0]["blocked_only"], true);
+        r.findings[0].routes.insert("you pasted it".into());
+        assert_eq!(r.exit_code(), 1);
     }
 }

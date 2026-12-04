@@ -46,6 +46,10 @@ which file.
 **Public keys.** Keys that are meant to be shared, such as publishable keys, are
 listed apart under their own heading and need no action.
 
+**Blocked before sending.** A value that only appears in a prompt your own hook refused
+stayed on this machine. It is listed apart, does not fail the scan, and still counts as
+a finding if the same value also appears anywhere else.
+
 **Already ignored.** Fingerprints you accepted are counted and named at the end, and
 do not fail the scan.
 
@@ -56,9 +60,9 @@ the report ever holding the key.
 
 | code | meaning |
 |---|---|
-| `0` | Nothing to act on: no findings, or only public keys and ignored ones. If an agent's transcripts could not be read, the last line names it as not checked |
+| `0` | Nothing to act on: no findings, or only public keys, blocked-only values and ignored ones. If an agent's transcripts could not be read, the last line names it as not checked |
 | `1` | At least one secret to act on |
-| `2` | Bad flag or value, a `--session` file that cannot be read, or an invalid `[scan]` section in `config.toml` |
+| `2` | Bad flag or value, a `--session` file that cannot be read, an invalid `[scan]` section, or a `config.toml` that is not valid TOML (the scan stops rather than drop your ignores) |
 
 ## Ignoring a fingerprint
 

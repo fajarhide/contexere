@@ -101,7 +101,12 @@ pub fn render_text(r: &ScanResult) -> String {
     let act: Vec<&Finding> = r
         .findings
         .iter()
-        .filter(|f| !f.ignored && f.tier != Tier::Public)
+        .filter(|f| !f.ignored && f.tier != Tier::Public && !f.blocked_only())
+        .collect();
+    let blocked: Vec<&Finding> = r
+        .findings
+        .iter()
+        .filter(|f| !f.ignored && f.tier != Tier::Public && f.blocked_only())
         .collect();
     let public: Vec<&Finding> = r
         .findings
@@ -131,6 +136,18 @@ pub fn render_text(r: &ScanResult) -> String {
         o.push_str(&format!("      {}\n", fix_for(f.kind)));
         if let Some(src) = &f.known_source {
             o.push_str(&format!("      It matches a value stored in {src}.\n"));
+        }
+    }
+    if !blocked.is_empty() {
+        o.push_str("\nBlocked before sending, local copy only, no action needed\n");
+        for f in blocked {
+            o.push_str(&format!(
+                "  {}  fp {}  {}, {}\n",
+                f.kind.replace('_', " "),
+                f.fp,
+                plural(f.sessions, "session", "sessions"),
+                when(f)
+            ));
         }
     }
     if !public.is_empty() {
@@ -183,6 +200,7 @@ pub fn render_json(r: &ScanResult) -> Value {
                 "first": f.first.map(|d| d.to_string()),
                 "last": f.last.map(|d| d.to_string()),
                 "ignored": f.ignored,
+                "blocked_only": f.blocked_only(),
                 "known_source": f.known_source,
                 "fix": fix_for(f.kind),
             })

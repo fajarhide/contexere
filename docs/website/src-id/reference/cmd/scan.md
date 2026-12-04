@@ -46,6 +46,10 @@ menyebut file-nya.
 **Kunci publik.** Kunci yang memang untuk dibagikan, seperti publishable key, dicantumkan
 terpisah di bawah judulnya sendiri dan tidak perlu tindakan.
 
+**Diblokir sebelum terkirim.** Nilai yang hanya muncul di prompt yang ditolak hook Anda
+tetap di mesin ini. Ia dicantumkan terpisah, tidak membuat pemindaian gagal, dan tetap
+dihitung sebagai temuan bila nilai yang sama muncul di tempat lain.
+
 **Sudah diabaikan.** Sidik jari yang sudah Anda terima dihitung dan disebut di akhir,
 dan tidak membuat pemindaian gagal.
 
@@ -56,9 +60,9 @@ salah satunya tanpa laporan pernah menyimpan kuncinya.
 
 | kode | arti |
 |---|---|
-| `0` | Tidak ada yang perlu ditindak: tanpa temuan, atau hanya kunci publik dan yang diabaikan. Bila transkrip suatu agent tidak bisa dibaca, baris terakhir menyebut agent itu belum diperiksa |
+| `0` | Tidak ada yang perlu ditindak: tanpa temuan, atau hanya kunci publik, nilai yang hanya diblokir dan yang diabaikan. Bila transkrip suatu agent tidak bisa dibaca, baris terakhir menyebut agent itu belum diperiksa |
 | `1` | Ada setidaknya satu rahasia yang perlu ditindak |
-| `2` | Flag atau nilai salah, file `--session` yang tidak bisa dibaca, atau bagian `[scan]` di `config.toml` yang tidak valid |
+| `2` | Flag atau nilai salah, file `--session` yang tidak bisa dibaca, bagian `[scan]` yang tidak valid, atau `config.toml` yang bukan TOML valid (pemindaian berhenti, bukan membuang daftar abaikan Anda) |
 
 ## Mengabaikan sidik jari
 

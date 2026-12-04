@@ -17,7 +17,7 @@ pub enum Tier {
 }
 
 impl Tier {
-    fn rank(self) -> u8 {
+    pub(crate) fn rank(self) -> u8 {
         self as u8
     }
 }

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::guard::config::{ScanConfig, load_config};
+use crate::guard::config::{OmniConfig, ScanConfig};
 use crate::paths;
 use crate::scan::known::no_leaky_ignores;
 use crate::scan::transcripts::Agent;
@@ -69,6 +69,22 @@ fn parse(args: &[String]) -> Result<ScanOptions, String> {
     })
 }
 
+/// Unlike the hooks' `load_config`, a broken file is an error: silent defaults would drop the ignores.
+fn scan_config_at(path: &std::path::Path) -> Result<ScanConfig, String> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ScanConfig::default()),
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    let cfg: OmniConfig =
+        toml::from_str(&text).map_err(|e| format!("{} is not valid TOML: {e}", path.display()))?;
+    match cfg.scan {
+        None => Ok(ScanConfig::default()),
+        Some(v) => ScanConfig::from_value(v)
+            .map_err(|e| format!("the [scan] section of config.toml is invalid: {e}")),
+    }
+}
+
 pub fn run(args: &[String]) -> i32 {
     if super::wants_help(args) {
         println!(
@@ -85,11 +101,10 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let mut cfg = match load_config().scan.map(ScanConfig::from_value) {
-        None => ScanConfig::default(),
-        Some(Ok(c)) => c,
-        Some(Err(e)) => {
-            eprintln!("contexere scan: the [scan] section of config.toml is invalid: {e}");
+    let mut cfg = match scan_config_at(&paths::omni_home().join("config.toml")) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("contexere scan: {e}");
             return 2;
         }
     };
@@ -146,4 +161,20 @@ pub fn run(args: &[String]) -> i32 {
         );
     }
     code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broken_config_is_an_error_and_missing_is_default() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config.toml");
+        assert!(scan_config_at(&p).unwrap().ignore.is_empty());
+        std::fs::write(&p, "[scan\nignore = [").unwrap();
+        assert!(scan_config_at(&p).is_err());
+        std::fs::write(&p, "[scan]\nknown_sources = [\"~/x\"]\n").unwrap();
+        assert_eq!(scan_config_at(&p).unwrap().known_sources, ["~/x"]);
+    }
 }
