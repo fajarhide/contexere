@@ -61,6 +61,28 @@ pub fn canonical_event(event: &str) -> &str {
     }
 }
 
+/// Every decoded string value scrubbed, then re-serialized: inside the raw JSON an
+/// assignment no longer starts a line, so a scan of the text misses it (#1214).
+fn scrub_payload(input: &str) -> String {
+    fn walk(v: &mut serde_json::Value) {
+        match v {
+            serde_json::Value::String(s) => {
+                *s = crate::distillers::system_ops::scrub(s).into_owned();
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(walk),
+            serde_json::Value::Object(o) => o.values_mut().for_each(walk),
+            _ => {}
+        }
+    }
+    match serde_json::from_str::<serde_json::Value>(input) {
+        Ok(mut v) => {
+            walk(&mut v);
+            v.to_string()
+        }
+        Err(_) => crate::distillers::system_ops::scrub(input).into_owned(),
+    }
+}
+
 pub fn process_payload(
     input_str: &str,
     store: Arc<Store>,
@@ -81,7 +103,7 @@ pub fn process_payload(
             .unwrap_or_else(|_| ".".to_string());
         let mut transcript = Transcript::load_or_new(&guard.session_id, &cwd);
         // Hidden before it is kept, as the pipe path does (#1214).
-        let scrubbed = crate::distillers::system_ops::scrub(input_str);
+        let scrubbed = scrub_payload(input_str);
         let entry = TranscriptEntry::new_hook(event_name, &scrubbed);
         let _ = transcript.append_entry(entry);
     }
@@ -184,6 +206,31 @@ mod tests {
             saw_file = true;
             let body = std::fs::read_to_string(f.path()).expect("read");
             assert!(!body.contains(&key), "key stored in the transcript");
+        }
+        assert!(saw_file, "no transcript written");
+    }
+
+    /// An assignment inside a decoded string value is hidden too (#1214).
+    #[test]
+    fn transcript_holds_no_assignment_value() {
+        let (store, _dir) = get_store();
+        let tdir = tempdir().expect("tempdir");
+        crate::store::transcript::MOCK_TRANSCRIPT_DIR
+            .with(|d| *d.borrow_mut() = Some(tdir.path().to_path_buf()));
+        let session = Arc::new(Mutex::new(SessionState::new()));
+        let value = ["canary", "-", "42"].concat();
+        let input = json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": { "command": "env" },
+            "tool_response": { "stdout": format!("DB_PASS{}={value}\n", "WORD"), "stderr": "" }
+        });
+        process_payload(&input.to_string(), store, session);
+        let mut saw_file = false;
+        for f in std::fs::read_dir(tdir.path()).expect("dir").flatten() {
+            saw_file = true;
+            let body = std::fs::read_to_string(f.path()).expect("read");
+            assert!(!body.contains(&value), "assignment value stored");
         }
         assert!(saw_file, "no transcript written");
     }

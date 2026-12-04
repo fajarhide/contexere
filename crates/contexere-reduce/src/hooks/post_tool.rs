@@ -1211,24 +1211,35 @@ fn strip_html_simple(html: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    /// The session state, and so the transcript snapshot, holds no key (#1214).
+    /// The session state, its saved row and the transcript snapshot hold no key (#1214).
     #[test]
     fn session_state_holds_no_credential() {
         let key = ["AK", "IA", "IOSFODNN7", "EXAMPLE"].concat();
-        let session = Arc::new(Mutex::new(SessionState::new()));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Arc::new(Store::open_path(&dir.path().join("omni.db")).expect("store"));
+        let state = SessionState::new();
+        store.upsert_session(&state);
+        let session = Arc::new(Mutex::new(state));
         let payload = serde_json::json!({
             "tool_name": "Bash",
             "tool_input": {"command": format!("deploy --key {key}")},
             "tool_response": {"stdout": format!("ERROR: auth failed for {key}\n"), "stderr": ""}
         })
         .to_string();
-        let _ = process_payload(&payload, None, Some(session.clone()));
+        let _ = process_payload(&payload, Some(store.clone()), Some(session.clone()));
         let state = session.lock().unwrap_or_else(|p| p.into_inner());
-        let kept = format!("{:?} {:?}", state.active_errors, state.last_commands);
-        assert!(!kept.contains(&key), "key kept in session state");
         assert!(
             !state.last_commands.is_empty(),
             "command not recorded at all"
+        );
+        let kept = format!("{:?} {:?}", state.active_errors, state.last_commands);
+        assert!(!kept.contains(&key), "key kept in session state");
+        store.upsert_session(&state);
+        let rows = store.list_recent_sessions(10).expect("rows");
+        assert!(!rows.is_empty(), "no saved row");
+        assert!(
+            !format!("{rows:?}").contains(&key),
+            "key kept in the saved row"
         );
     }
 

@@ -115,17 +115,20 @@ impl Transcript {
     /// Atomic: tmp file, then rename.
     pub fn save(&self) -> Result<()> {
         let dir = transcripts_dir();
+        let created = !dir.exists();
         fs::create_dir_all(&dir).context("Failed to create transcripts directory")?;
-        // Owner only, before any content lands (#1214).
-        let _ = crate::paths::restrict_to_owner(&dir);
+        // Owner only, before any content lands (#1214). A directory the user pointed
+        // CONTEXERE_TRANSCRIPT_DIR at and that already existed is theirs to configure.
+        if created || dir == crate::paths::data_home().join("transcripts") {
+            let _ = crate::paths::restrict_to_owner(&dir);
+        }
 
         let path = dir.join(format!("{}.json", self.session_id));
         let tmp_path = dir.join(format!("{}.json.tmp", self.session_id));
 
         let json = serde_json::to_string_pretty(self).context("Failed to serialize transcript")?;
 
-        fs::write(&tmp_path, &json).context("Failed to write transcript tmp file")?;
-        let _ = crate::paths::restrict_to_owner(&tmp_path);
+        write_owner_only(&tmp_path, &json).context("Failed to write transcript tmp file")?;
         fs::rename(&tmp_path, &path).context("Failed to rename transcript file")?;
 
         Ok(())
@@ -333,6 +336,25 @@ fn transcripts_dir() -> PathBuf {
     crate::paths::data_home().join("transcripts")
 }
 
+/// Created 0600 from the start, so the content is never readable by others (#1214).
+#[cfg(unix)]
+fn write_owner_only(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    f.write_all(content.as_bytes())
+}
+
+#[cfg(not(unix))]
+fn write_owner_only(path: &std::path::Path, content: &str) -> std::io::Result<()> {
+    fs::write(path, content)
+}
+
 fn transcript_path(session_id: &str) -> PathBuf {
     transcripts_dir().join(format!("{}.json", session_id))
 }
@@ -395,12 +417,42 @@ mod tests {
     fn saved_transcript_is_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let dir = setup_test_dir();
+        let made = dir.path().join("made");
+        MOCK_TRANSCRIPT_DIR.with(|d| *d.borrow_mut() = Some(made.clone()));
         let mut t = Transcript::new("perm_1", "/project");
         t.append_entry(TranscriptEntry::new_input("x", None))
             .unwrap();
         let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(dir.path()), 0o700);
-        assert_eq!(mode(&dir.path().join("perm_1.json")), 0o600);
+        assert_eq!(mode(&made), 0o700, "a directory we created");
+        assert_eq!(mode(&made.join("perm_1.json")), 0o600);
+    }
+
+    /// A directory that already existed and is not the default is left as it was.
+    #[cfg(unix)]
+    #[test]
+    fn existing_custom_dir_keeps_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = setup_test_dir();
+        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        let mut t = Transcript::new("perm_2", "/project");
+        t.append_entry(TranscriptEntry::new_input("x", None))
+            .unwrap();
+        let mode = fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+    }
+
+    /// The tmp file is 0600 when written, not tightened afterwards.
+    #[cfg(unix)]
+    #[test]
+    fn owner_only_write_is_0600_from_creation() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = setup_test_dir();
+        let p = dir.path().join("t.tmp");
+        write_owner_only(&p, "x").unwrap();
+        assert_eq!(
+            fs::metadata(&p).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 
     #[test]

@@ -44,7 +44,10 @@ impl SessionTracker {
         result: &DistillResult,
         reaches_a_model: bool,
     ) {
-        let cmd = command.to_string();
+        // The session row, the index and the pattern table keep these, so hidden
+        // first, at the one place every caller passes through (#1214).
+        use crate::distillers::system_ops::scrub;
+        let cmd = scrub(command).into_owned();
         let out = output.to_string();
         let result_clone = result.clone();
         let session = self.session.clone();
@@ -53,7 +56,10 @@ impl SessionTracker {
         (move || {
             let paths = extract_file_paths(&out);
             let cmd_paths = extract_file_paths(&cmd);
-            let errors = extract_errors(&out);
+            let errors: Vec<String> = extract_errors(&out)
+                .into_iter()
+                .map(|e| scrub(&e).into_owned())
+                .collect();
 
             let mut session_locked = match session.lock() {
                 Ok(l) => l,
