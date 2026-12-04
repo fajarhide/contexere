@@ -147,7 +147,10 @@ pub fn run_scan(opts: &ScanOptions, cfg: &ScanConfig) -> ScanResult {
         let agent = opts.agents.first().copied().unwrap_or(Agent::Claude);
         if !p.exists() {
             coverage.push((agent, Coverage::NotFound));
-        } else if std::fs::File::open(p).is_err() {
+        } else if std::fs::File::open(p)
+            .and_then(|mut f| std::io::Read::read(&mut f, &mut [0u8; 1]))
+            .is_err()
+        {
             coverage.push((agent, Coverage::Unreadable));
         } else {
             coverage.push((agent, Coverage::Sessions(1)));
@@ -308,19 +311,11 @@ mod tests {
         assert!(r.findings.is_empty());
     }
 
-    #[cfg(unix)]
     #[test]
-    fn session_file_unreadable_is_reported() {
-        use std::os::unix::fs::PermissionsExt;
-        // Root reads a mode 000 file anyway, so the check cannot hold there.
-        if unsafe { libc::geteuid() } == 0 {
-            return;
-        }
+    fn session_path_that_is_a_directory_is_unreadable() {
         let d = tempfile::tempdir().unwrap();
-        let p = session(d.path(), "a.jsonl", "2026-12-01", &fake("ghp_", 'a'));
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o000)).unwrap();
         let mut o = opts(d.path());
-        o.session = Some(p);
+        o.session = Some(d.path().to_path_buf());
         let r = run_scan(&o, &cfg());
         assert_eq!(r.coverage, vec![(Agent::Claude, Coverage::Unreadable)]);
     }
