@@ -1017,6 +1017,22 @@ fn references_its_own_name(key: &str, value: &str) -> bool {
     })
 }
 
+/// A quoted English sentence: four or more all-letter words that end in `.`, `!` or `?`,
+/// or carry a comma after a word. Advice and help text under `private_key` (#1209). A
+/// passphrase of bare words has no punctuation, and any digit or symbol rules it out.
+fn is_quoted_prose(text: &str) -> bool {
+    let text = text.trim();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let punctuated = text.ends_with(['.', '!', '?']) || words.iter().any(|w| w.ends_with(','));
+    words.len() >= 4
+        && punctuated
+        && words.iter().all(|w| {
+            w.trim_end_matches(['.', ',', '!', '?', ';'])
+                .chars()
+                .all(|c| c.is_ascii_alphabetic() || c == '\'')
+        })
+}
+
 /// One line's redaction decision and its replacement, shared by both callers:
 /// two copies of the application diverged once (#486). `None` delivers the
 /// line as written.
@@ -1040,6 +1056,7 @@ fn redact_assignment(key: &str, value: &str) -> Option<String> {
         || looks_like_parenthesized_code(key, value)
         || (is_a_url_without_credentials(key, literal) && is_only_punctuation(tail))
         || (names_a_path(key, literal) && is_only_punctuation(tail))
+        || (quoted.is_some() && is_only_punctuation(tail) && is_quoted_prose(literal))
     {
         return None;
     }
@@ -1396,6 +1413,9 @@ fn is_a_secret_value(value: &str, whole_line: bool) -> bool {
                 | "optional"
         )
     {
+        return false;
+    }
+    if quoted && is_quoted_prose(bare) {
         return false;
     }
     // A short quoted word is usually a field name, as replay over the corpus showed.
@@ -2377,6 +2397,33 @@ mod tests {
             "PASSWORD=correct.horse.battery",
         ] {
             assert!(redacted(line), "delivered: {line}");
+        }
+    }
+
+    /// A quoted sentence under a secret-sounding key is advice, not a secret (#1209).
+    #[test]
+    fn delivers_a_quoted_sentence_under_a_secret_key() {
+        for line in [
+            r#""private_key": "Replace the key pair, remove the old public key everywhere it is trusted.","#,
+            r#"api_key = "Rotate it in the console, then check usage.""#,
+            r#"  secret_key: 'Keep this out of version control and rotate it often.'"#,
+        ] {
+            assert!(!redacted(line), "redacted: {line}");
+        }
+    }
+
+    #[test]
+    fn redacts_a_quoted_secret_next_to_a_sentence_key() {
+        let random = "Zq7".repeat(9);
+        let spaced = format!("{} {} {}", "Zq7Lm2Xv9", "Kp4Rt8Yw3", "Hn6Bc5Dj1");
+        let pem = format!("-----BEGIN {} KEY-----", "PRIVATE");
+        for line in [
+            format!(r#""private_key": "{random}","#),
+            format!(r#"api_key = "{random}""#),
+            format!(r#"api_key = "{spaced}""#),
+            format!(r#""private_key": "{pem}","#),
+        ] {
+            assert!(redacted(&line), "delivered, length {}", line.len());
         }
     }
 
