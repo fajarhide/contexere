@@ -3,6 +3,7 @@
 
 pub mod detect;
 pub mod known;
+pub mod report;
 pub mod transcripts;
 
 use std::collections::{BTreeSet, HashMap};

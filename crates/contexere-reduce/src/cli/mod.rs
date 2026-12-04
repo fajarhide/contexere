@@ -15,6 +15,7 @@ pub mod remember;
 pub mod reset;
 pub mod retrieve;
 pub mod rewrite;
+pub mod scan;
 pub mod session;
 pub mod stats;
 pub mod update;

@@ -14,6 +14,7 @@ cmd | contexere                # distill any command's output through a pipe
 |---|---|
 | [`init`](cmd/init.md) | Install Contexere into your agent, hooks and MCP |
 | [`doctor`](cmd/doctor.md) | Check the install is healthy, and fix what is not |
+| [`scan`](cmd/rest.md#scan) | Find keys your agents already sent to the provider |
 | [`update`](cmd/rest.md#update) | Upgrade to the latest release |
 | [`reset`](cmd/rest.md#reset) | Uninstall cleanly, keeping a backup of your config |
 
