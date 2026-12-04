@@ -1,6 +1,6 @@
 [package]
 name = "contexere-desktop"
-version = "0.9.1"
+version = "0.9.2"
 edition = "2024"
 publish = false
 description = "The Contexere desktop app: agents, savings and activity (#1176)"
