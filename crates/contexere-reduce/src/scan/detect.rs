@@ -58,6 +58,8 @@ struct Rules {
     sensitive_word: Regex,
     name_before: Regex,
     public_name: Regex,
+    model_name: Regex,
+    email_value: Regex,
     placeholder: Regex,
     fixture: Regex,
     dotted: Regex,
@@ -66,6 +68,7 @@ struct Rules {
     token: Regex,
     presigned_param: Regex,
     url_end: Regex,
+    url_password_only: Regex,
 }
 
 fn re(p: &str) -> Regex {
@@ -130,6 +133,8 @@ fn rules() -> &'static Rules {
             public_name: re(
                 r"(?i)^(?:PUBLIC_|NEXT_PUBLIC_|VITE_|EXPO_PUBLIC_)|(?:^|_)(?:PUBLISHABLE|ANON|VAPID_PUBLIC|CLIENT_?ID)(?:_|$)",
             ),
+            model_name: re(r"(?i)(?:^|_)MODEL(?:_|$)"),
+            email_value: re(r"^[\w.%+-]+@[\w-]+(?:\.[\w-]+)+$"),
             // x{6,}: a real key can contain xxxx by chance.
             placeholder: re(r"(?i)changeme|example|placeholder|dummy|your_|your-|x{6,}|<|>|\$\{"),
             fixture: re(
@@ -140,6 +145,7 @@ fn rules() -> &'static Rules {
             slug: re(r"^(?:[a-z]+\d*|\d+)(?:[-_:.](?:[a-z]+\d*|\d+)){2,}$"),
             token: re(r"[A-Za-z0-9_\-./+=:@!#$%^&*~]{16,}"),
             presigned_param: re(r"(?i)[?&]X-Amz-(?:Credential|Security-Token)=$"),
+            url_password_only: re(r"://[^/@\s]+:[^/@\s]+@"),
             url_end: re(r#"[\s"'<>\\]"#),
         }
     })
@@ -263,6 +269,20 @@ fn weak_name(name: &str) -> bool {
             .get(i + 1)
             .is_some_and(|w| AFTER_WORD.contains(&w.as_str()))
         || (i > 0 && BEFORE_WORD.contains(&words[i - 1].as_str()))
+}
+
+/// Whether a `.env` style value is too plain to learn as a secret, as in detect.py `_source_values`.
+pub(super) fn is_plain_value(name: &str, val: &str) -> bool {
+    let r = rules();
+    is_placeholder(val)
+        || r.public_name.is_match(name)
+        || val.starts_with(['/', '~', '$'])
+        || (r.model_name.is_match(name) && weak_name(name))
+        || val.bytes().all(|b| b.is_ascii_digit())
+        || r.dotted.is_match(val)
+        || r.words.is_match(val)
+        || r.email_value.is_match(val)
+        || (val.contains("://") && !r.url_password_only.is_match(val))
 }
 
 fn code_like(text: &str, val: &str, end: usize) -> bool {

@@ -65,6 +65,23 @@ impl AgentConfig {
 pub struct OmniConfig {
     pub global: Option<AgentConfig>,
     pub agents: Option<std::collections::HashMap<String, AgentConfig>>,
+    pub scan: Option<ScanConfig>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ScanConfig {
+    #[serde(default)]
+    pub ignore: Vec<IgnoreEntry>,
+    #[serde(default)]
+    pub known_sources: Vec<String>,
+}
+
+/// A fingerprint the owner has accepted, optionally with when and why.
+#[derive(Debug, Deserialize, Clone)]
+pub struct IgnoreEntry {
+    pub fp: String,
+    pub date: Option<String>,
+    pub note: Option<String>,
 }
 
 impl OmniConfig {
@@ -154,5 +171,18 @@ mod tests {
 
         cfg.mode = None;
         assert_eq!(cfg.route_thresholds(), (0.70, 0.30));
+    }
+
+    #[test]
+    fn parses_scan_section() {
+        let cfg: OmniConfig = toml::from_str(
+            "[scan]\nknown_sources = [\"~/work\"]\n[[scan.ignore]]\nfp = \"aaaa1111\"\ndate = \"2026-12-01\"\n[[scan.ignore]]\nfp = \"bbbb2222\"\nnote = \"rotated\"\n",
+        )
+        .unwrap();
+        let scan = cfg.scan.unwrap();
+        assert_eq!(scan.known_sources, ["~/work"]);
+        assert_eq!(scan.ignore.len(), 2);
+        assert_eq!(scan.ignore[1].note.as_deref(), Some("rotated"));
+        assert!(toml::from_str::<OmniConfig>("").unwrap().scan.is_none());
     }
 }
