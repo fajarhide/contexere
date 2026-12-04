@@ -279,6 +279,9 @@ impl AgentIntegration for PiIntegration {
 }
 
 fn run_install(source: &str) -> anyhow::Result<()> {
+    if super::plan_note(format!("run: pi install {source}")) {
+        return Ok(());
+    }
     let pi_bin = find_pi_binary().ok_or_else(|| {
         anyhow::anyhow!(
             "Pi binary not found on PATH. Install Pi first: https://github.com/earendil-works/pi"
@@ -321,7 +324,7 @@ fn run_install(source: &str) -> anyhow::Result<()> {
         vec![pi_settings_path(), pi_local_settings_path()]
     };
     for path in paths {
-        if let Ok(text) = std::fs::read_to_string(&path)
+        if let Ok(text) = super::fs::read_to_string(&path)
             && let Ok(mut settings) = serde_json::from_str::<Value>(&text)
             && drop_legacy_source(&mut settings)
         {

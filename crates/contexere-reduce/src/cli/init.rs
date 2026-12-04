@@ -33,6 +33,10 @@ const FLAGS: super::Flags = &[
     ("--mcp", "Only register MCP server"),
     ("--status", "Check current installation status"),
     ("--uninstall", "Remove Contexere hooks and MCP server"),
+    (
+        "--plan",
+        "Show each file that would change, with a diff, and write nothing",
+    ),
 ];
 
 /// Where `FLAGS` stops listing agents and starts listing Claude-specific flags.
@@ -69,6 +73,10 @@ fn print_help() {
     println!(
         "  contexere init --claude    {}",
         "# Setup for Claude Code".bright_black()
+    );
+    println!(
+        "  contexere init --claude --plan  {}",
+        "# Preview the changes, write nothing".bright_black()
     );
     println!(
         "  contexere init --all       {}",
@@ -141,6 +149,12 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
     let is_all = super::has_flag(args, "--all");
     let is_status = super::has_flag(args, "--status");
     let is_uninstall = super::has_flag(args, "--uninstall");
+    let is_plan = super::has_flag(args, "--plan");
+    if is_plan && (is_uninstall || is_status) {
+        anyhow::bail!(
+            "--plan previews an install; it cannot be combined with --status or --uninstall"
+        );
+    }
 
     if is_all {
         is_claude = true;
@@ -253,10 +267,11 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
         super::print_rule();
         println!();
 
-        let proceed = dialoguer::Confirm::new()
-            .with_prompt("Proceed with installation?")
-            .default(true)
-            .interact()?;
+        let proceed = is_plan
+            || dialoguer::Confirm::new()
+                .with_prompt("Proceed with installation?")
+                .default(true)
+                .interact()?;
 
         if !proceed {
             return Ok(());
@@ -382,7 +397,16 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
 
     for agent in integrations {
         if target_ids.contains(&agent.id()) {
-            println!("{}", format!("🤖 {} Setup", agent.name()).bold().cyan());
+            println!(
+                "{}",
+                format!(
+                    "🤖 {} {}",
+                    agent.name(),
+                    if is_plan { "Plan" } else { "Setup" }
+                )
+                .bold()
+                .cyan()
+            );
 
             // Pi alone refuses when its binary is absent, and `--all` means the
             // hosts on this machine, so that absence must not fail the run.
@@ -392,13 +416,22 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
             }
 
             // `--hook` and `--mcp` each mean one half (#757).
-            let outcome = match (
+            let install = || match (
                 agent.id(),
                 claude_halves(is_claude, is_all, is_hook, is_mcp),
             ) {
                 ("claude", (true, false)) => crate::agents::claude::install_hooks(&exe_path),
                 ("claude", (false, true)) => crate::agents::claude::install_mcp_server(&exe_path),
                 _ => agent.install(&exe_path),
+            };
+            // A plan's install lines would claim a write that did not happen, so
+            // they are captured and dropped.
+            let (outcome, plan) = if is_plan {
+                crate::agents::plan_begin();
+                let (outcome, _) = crate::agents::output::capture(install);
+                (outcome, Some(crate::agents::plan_end()))
+            } else {
+                (install(), None)
             };
             let installed = outcome.is_ok();
             match outcome {
@@ -408,15 +441,18 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
                 }
                 // Say what this host's tier lets OMNI do, for every tier: installation is
                 // when the expectation forms (#684).
-                Ok(()) => println!(
-                    "  {} {}: {}",
-                    "ℹ".blue(),
-                    agent.tier().name().bold(),
-                    agent.tier().label().bright_black()
-                ),
+                Ok(()) => match &plan {
+                    Some((files, notes)) => print!("{}", plan_text(files, notes)),
+                    None => println!(
+                        "  {} {}: {}",
+                        "ℹ".blue(),
+                        agent.tier().name().bold(),
+                        agent.tier().label().bright_black()
+                    ),
+                },
             }
 
-            if installed && agent.id() == "claude" {
+            if installed && !is_plan && agent.id() == "claude" {
                 println!("\n  {} Binary: {}", "ℹ".blue(), exe_path.bright_black());
                 println!(
                     "  {} Restart Claude Code to activate.\n",
@@ -432,6 +468,160 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
         anyhow::bail!("not installed: {}", failed.join(", "));
     }
     Ok(())
+}
+
+/// Containers whose every value is a secret to a reader of a diff: an MCP server's
+/// `env`, its HTTP `headers`, Hermes' `environment`.
+const SECRET_CONTAINERS: [&str; 3] = ["env", "headers", "environment"];
+
+fn is_secret_container(key: &str) -> bool {
+    SECRET_CONTAINERS
+        .iter()
+        .any(|c| key.eq_ignore_ascii_case(c))
+}
+
+/// A key named like a credential, whatever shape its value has.
+fn is_secret_key(key: &str) -> bool {
+    static NAMED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    NAMED
+        .get_or_init(|| {
+            regex::Regex::new(
+                r"(?i)token|secret|passw|api[_-]?key|auth|credential|bearer|private[_-]?key|_key$",
+            )
+            .expect("static pattern")
+        })
+        .is_match(key)
+}
+
+const MASK: &str = "***";
+
+/// A config's text with every secret-shaped value hidden and its key names kept:
+/// all values under `env`, `headers` and `environment`, and any value whose key
+/// reads as a credential. `scrub` only knows shapes, and a shapeless token passes
+/// it. JSON is masked as data; other formats (TOML, YAML) line by line.
+fn mask_secrets(text: &str) -> String {
+    match serde_json::from_str::<Value>(text) {
+        Ok(mut value) => {
+            mask_json(&mut value, false);
+            serde_json::to_string_pretty(&value).unwrap_or_else(|_| text.to_string())
+        }
+        Err(_) => mask_lines(text),
+    }
+}
+
+fn mask_json(value: &mut Value, all: bool) {
+    let hide = |v: &mut Value| {
+        if !v.is_object() && !v.is_array() {
+            *v = Value::String(MASK.into());
+        }
+    };
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                let all = all || is_secret_container(key);
+                if all || is_secret_key(key) {
+                    hide(child);
+                }
+                mask_json(child, all);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if all {
+                    hide(item);
+                }
+                mask_json(item, all);
+            }
+        }
+        _ => {}
+    }
+}
+
+// shortcut: line-based, so a multi-line YAML/TOML value or an unusual layout can
+// escape it; the diff still goes through `scrub`. Upgrade to a real TOML/YAML parse
+// if a host writes such shapes.
+fn mask_lines(text: &str) -> String {
+    use regex::Regex;
+    use std::sync::OnceLock;
+    static PATTERNS: OnceLock<[Regex; 4]> = OnceLock::new();
+    let [kv, header, opener, inline] = PATTERNS.get_or_init(|| {
+        [
+            r#"^(\s*(?:-\s+)?["']?([A-Za-z0-9_.\-]+)["']?\s*[:=]\s*)(\S.*?)(,?)\s*$"#,
+            r"^\s*\[+([^\]]+)\]+\s*$",
+            r#"^(\s*)["']?(?i:env|headers|environment)["']?\s*[:=]\s*\{?\s*$"#,
+            r#"(?i:(?:env|headers|environment)["']?\s*[:=]\s*\{)(.*)\}"#,
+        ]
+        .map(|p| Regex::new(p).expect("static pattern"))
+    });
+    let pair = Regex::new(r#"([A-Za-z0-9_.\-"']+\s*[:=]\s*)("[^"]*"|'[^']*'|[^,}\s]+)"#)
+        .expect("static pattern");
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let (mut toml_env, mut block): (bool, Option<usize>) = (false, None);
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(c) = header.captures(line) {
+            let last = c[1]
+                .rsplit('.')
+                .next()
+                .unwrap_or("")
+                .trim_matches(['"', '\'', ' ']);
+            toml_env = is_secret_container(last);
+            block = None;
+            out.push(line.to_string());
+            continue;
+        }
+        if block.is_some_and(|b| !line.trim().is_empty() && indent(line) <= b) {
+            block = None;
+        }
+        let hide_all = toml_env || block.is_some();
+        if let Some(c) = kv.captures(line) {
+            let value = &c[3];
+            let structural = value.starts_with('{') || value.starts_with('[');
+            if (hide_all || is_secret_key(&c[2])) && !structural {
+                out.push(format!("{}\"{MASK}\"{}", &c[1], &c[4]));
+                continue;
+            }
+        }
+        if let Some(c) = opener.captures(line) {
+            block = Some(c[1].len());
+        } else if let Some(c) = inline.captures(line) {
+            let masked = pair.replace_all(&c[1], format!("${{1}}\"{MASK}\""));
+            out.push(line.replacen(&c[1], &masked, 1));
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    out.join("\n") + if text.ends_with('\n') { "\n" } else { "" }
+}
+
+/// What `--plan` prints for one host: each file with a diff of what install would
+/// write, and the actions that are not file writes. The diff goes through `scrub`,
+/// because a config can hold an API key or an MCP env value.
+fn plan_text(files: &[(std::path::PathBuf, Option<String>, String)], notes: &[String]) -> String {
+    let mut out = String::new();
+    for (path, old, new) in files {
+        if old.as_deref() == Some(new.as_str()) {
+            out.push_str(&format!("  = {} (unchanged)\n", path.display()));
+            continue;
+        }
+        let verb = if old.is_some() { "change" } else { "create" };
+        out.push_str(&format!("  ~ {verb} {}\n", path.display()));
+        if old.is_some() {
+            out.push_str("    backup: the first copy is kept beside it as <file>.bak\n");
+        }
+        let old = mask_secrets(old.as_deref().unwrap_or(""));
+        let diff = crate::agents::line_diff(&old, &mask_secrets(new));
+        for line in crate::distillers::system_ops::scrub(&diff).lines() {
+            out.push_str(&format!("    {line}\n"));
+        }
+    }
+    for note in notes {
+        out.push_str(&format!("  ~ would {note}\n"));
+    }
+    if out.is_empty() {
+        out.push_str("  = nothing to change\n");
+    }
+    out
 }
 
 #[cfg(test)]
@@ -532,5 +722,101 @@ mod tests {
             FLAGS[AGENT_FLAGS].0, "--all",
             "first non-agent flag moved; AGENT_FLAGS is stale"
         );
+    }
+
+    /// `--plan` writes nothing, names the file, and hides a key sitting in the diff.
+    #[test]
+    fn plan_writes_nothing_names_the_file_and_hides_a_key() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("cfg").join(".claude.json");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        let seed = "{\n  \"mcpServers\": {\n    \"other\": {\n      \"env\": {\n        \"OPENAI_API_KEY\": \"sk-canary0123456789abcdef0123456789\"\n      }\n    }\n  }\n}";
+        std::fs::write(&path, seed).expect("seed");
+        let tree = || {
+            let mut names: Vec<_> = walk(dir.path());
+            names.sort();
+            names
+        };
+        let before = tree();
+
+        crate::agents::plan_begin();
+        crate::agents::claude::install_mcp_server_at(path.clone(), "/x/contexere").expect("plan");
+        let (files, notes) = crate::agents::plan_end();
+
+        assert_eq!(before, tree(), "plan touched the disk");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), seed);
+        let text = plan_text(&files, &notes);
+        assert!(text.contains(&path.display().to_string()), "{text}");
+        assert!(text.contains("+"), "{text}");
+        assert!(!text.contains("sk-canary0123456789abcdef"), "{text}");
+    }
+
+    /// A planned dir is not created and a real write keeps the old bytes in `.bak`.
+    #[test]
+    fn plan_creates_no_directory_and_a_real_write_keeps_a_backup() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("new-profile").join(".claude.json");
+        crate::agents::plan_begin();
+        crate::agents::claude::install_mcp_server_at(path.clone(), "/x/contexere").expect("plan");
+        let (files, _) = crate::agents::plan_end();
+        assert_eq!(files.len(), 1);
+        assert!(!dir.path().join("new-profile").exists());
+
+        let old = "{\"theirs\": 1}";
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&path, old).expect("seed");
+        crate::agents::claude::install_mcp_server_at(path.clone(), "/x/contexere").expect("real");
+        let backup = std::fs::read_to_string(dir.path().join("new-profile/.claude.json.bak"));
+        assert_eq!(backup.expect("backup"), old);
+    }
+
+    fn walk(root: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(root).expect("read_dir").flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                out.extend(walk(&p));
+            } else {
+                out.push((p.clone(), std::fs::read(&p).expect("read")));
+            }
+        }
+        out
+    }
+
+    /// A value `scrub` cannot recognise is hidden by where it sits or what its key
+    /// is called, in JSON, TOML and YAML, and the key names stay.
+    #[test]
+    fn shapeless_secrets_are_masked_in_every_format() {
+        let shapeless = "Qm9ndXNWYWx1ZTAxMjM0";
+        let json = format!(
+            r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}},"headers":{{"H":"{shapeless}"}}}}}},"channels":{{"slack":{{"token":"{shapeless}"}}}},"keep":"visible"}}"#
+        );
+        let toml = format!(
+            "[mcp_servers.x.env]\nFOO = \"{shapeless}\"\n[other]\nkeep = \"visible\"\ntoken = \"{shapeless}\"\n"
+        );
+        let yaml = format!(
+            "mcp:\n  env:\n    FOO: {shapeless}\n  keep: visible\nx: {{headers: {{H: {shapeless}}}}}\n"
+        );
+        for (name, text) in [("json", json), ("toml", toml), ("yaml", yaml)] {
+            let masked = mask_secrets(&text);
+            assert!(!masked.contains(shapeless), "{name}: {masked}");
+            assert!(masked.contains("***"), "{name}: {masked}");
+        }
+        let kept = mask_secrets(&format!("[mcp_servers.x.env]\nFOO = \"{shapeless}\"\n"));
+        assert!(kept.contains("FOO"), "key names stay: {kept}");
+        assert!(mask_secrets("[a]\nkeep = \"visible\"\n").contains("visible"));
+    }
+
+    /// The plan text hides an env value of any shape (#1100 review).
+    #[test]
+    fn plan_text_hides_a_shapeless_env_value() {
+        let shapeless = "Qm9ndXNWYWx1ZTAxMjM0";
+        let old = format!(r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}}}}}}}}"#);
+        let new =
+            format!(r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}}}},"contexere":{{}}}}}}"#);
+        let files = vec![(std::path::PathBuf::from("/h/c.json"), Some(old), new)];
+        let text = plan_text(&files, &[]);
+        assert!(!text.contains(shapeless), "{text}");
+        assert!(text.contains("contexere"), "{text}");
     }
 }

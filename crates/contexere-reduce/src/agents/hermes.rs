@@ -1,6 +1,6 @@
+use super::fs;
 use crate::agents::AgentIntegration;
 use colored::*;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 pub struct HermesIntegration;
@@ -431,7 +431,7 @@ impl AgentIntegration for HermesIntegration {
         let mut warnings = Vec::new();
 
         let dest = plugin_dir();
-        fs::create_dir_all(&dest)?;
+        super::create_dir_all(&dest)?;
 
         let plugin_yaml_content = r#"name: contexere
 version: "1.0"
@@ -441,8 +441,8 @@ description: Contexere integration for Hermes Agent hooks
         // A real Python file compiled by CI; the old Rust literal never parsed (#628).
         let init_py_content = render_plugin(exe_path);
 
-        fs::write(dest.join("plugin.yaml"), plugin_yaml_content)?;
-        fs::write(dest.join("__init__.py"), init_py_content)?;
+        super::write_config(dest.join("plugin.yaml"), plugin_yaml_content)?;
+        super::write_config(dest.join("__init__.py"), init_py_content)?;
         actions.push(format!(
             "{} Installed Hermes plugin to ~/.hermes/plugins/contexere/",
             "✓".green()
@@ -468,7 +468,7 @@ description: Contexere integration for Hermes Agent hooks
                 "~/.hermes/config.yaml still names {LEGACY_ID}; replace it with contexere, then delete ~/.hermes/plugins/{LEGACY_ID}/"
             ));
         } else if legacy.exists() {
-            fs::remove_dir_all(&legacy)?;
+            super::remove_dir_all(&legacy)?;
             actions.push(format!(
                 "{} Removed the old plugin at ~/.hermes/plugins/{LEGACY_ID}/",
                 "✓".green()
@@ -569,7 +569,7 @@ description: Contexere integration for Hermes Agent hooks
         }
 
         let omni_config_path = omni_config_path();
-        fs::create_dir_all(omni_home_dir())?;
+        super::create_dir_all(omni_home_dir())?;
         let default_config = crate::agents::hermes::hermes_default_config();
 
         let mut config_lines = Vec::new();
@@ -646,7 +646,7 @@ description: Contexere integration for Hermes Agent hooks
 
         for dest in [plugin_dir(), legacy_plugin_dir()] {
             if dest.exists() {
-                fs::remove_dir_all(&dest)?;
+                super::remove_dir_all(&dest)?;
                 did_something = true;
                 crate::agent_report!(
                     "  {} Removed Hermes plugin from ~/.hermes/plugins/",

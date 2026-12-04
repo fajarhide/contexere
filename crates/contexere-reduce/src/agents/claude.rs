@@ -1,7 +1,7 @@
+use super::fs;
 use crate::agents::AgentIntegration;
 use colored::*;
 use serde_json::{Value, json};
-use std::fs;
 use std::path::PathBuf;
 
 /// Which tool results Claude Code hands to the PostToolUse hook, as a regex.
@@ -312,7 +312,7 @@ pub fn initialize_settings() -> anyhow::Result<(PathBuf, Value)> {
     let path = get_settings_path();
 
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        super::create_dir_all(parent)?;
     }
 
     let mut val = super::read_json_config(&path)?;
@@ -591,10 +591,10 @@ pub fn install_mcp_server(exe_path: &str) -> anyhow::Result<()> {
     install_mcp_server_at(get_claude_json_path(), exe_path)
 }
 
-fn install_mcp_server_at(path: PathBuf, exe_path: &str) -> anyhow::Result<()> {
+pub(crate) fn install_mcp_server_at(path: PathBuf, exe_path: &str) -> anyhow::Result<()> {
     // `CLAUDE_CONFIG_DIR` may name a directory the host has not created yet (#1193).
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        super::create_dir_all(parent)?;
     }
     let mut val = super::read_json_config(&path)?;
 

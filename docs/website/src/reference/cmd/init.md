@@ -7,6 +7,7 @@ and registers the MCP server.
 contexere init              # interactive menu, or the current host when there is no terminal
 contexere init --claude
 contexere init --all
+contexere init --claude --plan   # show what would change, write nothing
 ```
 
 Idempotent. Running it again after an upgrade is the right move, not a risk.
@@ -53,6 +54,7 @@ What each host actually lets Contexere do differs a great deal. See
 | `--mcp` | MCP registration only, no hooks |
 | `--status` | Report what is currently installed, change nothing |
 | `--uninstall` | Remove Contexere's hooks and MCP server |
+| `--plan` | Print, per host, each file that would change with a diff, and write nothing (exit 0). Values under `env`, `headers` and `environment`, and values of credential-named keys, are masked. Not combinable with `--status` or `--uninstall`. |
 | `--help`, `-h` | Help |
 
 ## After running it
@@ -66,6 +68,12 @@ Always. `init` reports what it wrote; `doctor` reports whether the host is readi
 **Codex CLI needs one more step.** It runs only hooks it has been told to trust and
 skips the rest without a word. Start `codex` once and approve them under "Hooks need
 review". `contexere doctor` fails until you do.
+
+## Backups
+
+Before `init` replaces a host config file that already exists, it copies the file to
+`<file>.bak`. Only the first copy is kept, so the backup holds your original and not an
+earlier Contexere edit. Use `--plan` first to see which files that covers.
 
 ## Notes
 

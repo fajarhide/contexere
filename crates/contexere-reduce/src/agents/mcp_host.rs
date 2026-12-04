@@ -2,10 +2,10 @@
 //! table: adding an MCP host is a row (#443). `cline`, `openclaw` and the Full
 //! tier hosts stay out because they genuinely do more.
 
+use super::fs;
 use crate::agents::AgentIntegration;
 use colored::*;
 use serde_json::json;
-use std::fs;
 use std::path::PathBuf;
 
 /// Where a host's config lives.
@@ -141,7 +141,7 @@ impl AgentIntegration for &'static McpHost {
     fn install(&self, exe_path: &str) -> anyhow::Result<()> {
         let path = self.path();
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
+            super::create_dir_all(parent)?;
         }
 
         let mut val = super::read_json_config(&path)?;

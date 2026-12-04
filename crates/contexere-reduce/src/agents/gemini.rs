@@ -1,7 +1,7 @@
+use super::fs;
 use crate::agents::AgentIntegration;
 use colored::*;
 use serde_json::{Value, json};
-use std::fs;
 use std::path::PathBuf;
 
 pub struct GeminiIntegration;
@@ -27,7 +27,7 @@ impl AgentIntegration for GeminiIntegration {
         let settings_path = get_settings_path();
 
         if let Some(parent) = settings_path.parent() {
-            fs::create_dir_all(parent)?;
+            super::create_dir_all(parent)?;
         }
 
         let mut val = super::read_json_config(&settings_path)?;

@@ -7,6 +7,7 @@ membacanya, dan mendaftarkan server MCP.
 contexere init              # menu interaktif, atau host saat ini kalau tidak ada terminal
 contexere init --claude
 contexere init --all
+contexere init --claude --plan   # tampilkan apa yang akan berubah, tanpa menulis
 ```
 
 Idempoten. Menjalankannya lagi setelah upgrade adalah langkah yang benar, bukan
@@ -56,6 +57,7 @@ otomatis membeli penyulingan shell.
 | `--mcp` | Pendaftaran MCP saja, tanpa hook |
 | `--status` | Laporkan apa yang saat ini terpasang, tanpa mengubah apa pun |
 | `--uninstall` | Cabut hook dan server MCP milik Contexere |
+| `--plan` | Cetak, per host, setiap berkas yang akan berubah beserta diff-nya, tanpa menulis apa pun (exit 0). Nilai di bawah `env`, `headers`, `environment`, dan nilai kunci bernama kredensial disamarkan. Tidak bisa digabung dengan `--status` atau `--uninstall`. |
 | `--help`, `-h` | Bantuan |
 
 ## Setelah menjalankannya
@@ -71,6 +73,13 @@ membacanya.
 dinyatakan tepercaya dan melewati sisanya tanpa sepatah kata. Jalankan `codex`
 sekali lalu setujui di bagian "Hooks need review". `contexere doctor` gagal sampai
 Anda melakukannya.
+
+## Cadangan
+
+Sebelum `init` mengganti berkas konfigurasi host yang sudah ada, berkas itu disalin ke
+`<berkas>.bak`. Hanya salinan pertama yang disimpan, jadi cadangan berisi aslinya dan
+bukan suntingan Contexere sebelumnya. Jalankan `--plan` dulu untuk melihat berkas mana
+yang tercakup.
 
 ## Catatan
 
