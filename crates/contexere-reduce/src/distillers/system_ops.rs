@@ -1,5 +1,5 @@
 use crate::distillers::Distiller;
-use crate::guard::limits::{MAX_PARENTHESES_DEPTH, MIN_SECRET_RUN};
+use crate::guard::limits::{MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_SECRET_RUN};
 use crate::pipeline::{OutputSegment, SignalTier};
 
 pub struct SystemOpsDistiller;
@@ -836,8 +836,15 @@ fn is_a_url_without_credentials(key: &str, literal: &str) -> bool {
         && url.split_once("://").is_some_and(|(scheme, rest)| {
             CONNECTION_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str())
                 && !rest.is_empty()
-                && !rest.contains(['@', '?', '#'])
+                && !rest.contains(['?', '#'])
                 && !rest.contains(char::is_whitespace)
+                // Userinfo is allowed only when its password is a stand-in (#1210).
+                && rest.split_once('@').is_none_or(|(userinfo, host)| {
+                    !host.contains('@')
+                        && userinfo
+                            .split_once(':')
+                            .is_some_and(|(_, pw)| is_placeholder_password(pw))
+                })
         })
 }
 
@@ -1400,6 +1407,15 @@ fn is_a_secret_value(value: &str, whole_line: bool) -> bool {
     whole_line && !camel_case && bare.chars().any(|c| c.is_ascii_digit())
 }
 
+/// A URL password that docs and fixtures use as a stand-in, so hiding it only hides the example (#1210).
+fn is_placeholder_password(pw: &str) -> bool {
+    let lower = pw.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "pass" | "password" | "passwd" | "example" | "changeme" | "placeholder"
+    ) || (pw.len() >= MIN_PLACEHOLDER_RUN && lower.chars().all(|c| c == 'x' || c == '*'))
+}
+
 /// The structured shapes above, in one line, with how many were hidden.
 fn redact_structured(line: &str) -> Option<(String, u32)> {
     let mut count = 0u32;
@@ -1408,6 +1424,12 @@ fn redact_structured(line: &str) -> Option<(String, u32)> {
         format!("{}[REDACTED]", &c[1])
     });
     let text = URL_PASSWORD.replace_all(&text, |c: &regex::Captures| {
+        let (Some(head), Some(at)) = (c.get(1), c.get(2)) else {
+            return c[0].to_string();
+        };
+        if is_placeholder_password(text.get(head.end()..at.start()).unwrap_or_default()) {
+            return c[0].to_string();
+        }
         count += 1;
         format!("{}[REDACTED]{}", &c[1], &c[2])
     });
@@ -3124,5 +3146,34 @@ mod tests {
         let paths = ["/srv/données/a.rs", "/srv/donné/b.rs"];
 
         assert_eq!(common_dir_prefix(&paths), "/srv/");
+    }
+
+    #[test]
+    fn keeps_a_placeholder_url_password() {
+        // Built from pieces, so no source line is a credential-shaped URL.
+        for pw in ["pass", "Password", "example", "changeme", "xxxx", "***"] {
+            let line = format!("postgres://user:{pw}@localhost/db");
+            assert!(
+                redact_in_place(&line).is_none(),
+                "{pw} is a placeholder (#1210)"
+            );
+            let assigned = format!("DATABASE_URL=postgres://user:{pw}@localhost/db");
+            assert!(
+                redact_in_place(&assigned).is_none(),
+                "{pw} under a key (#1210)"
+            );
+        }
+        let assigned = format!(
+            "DATABASE_URL=postgres://user:k8Q2v{}@localhost/db",
+            "Lm4z".repeat(2)
+        );
+        assert!(
+            redact_in_place(&assigned).is_some(),
+            "a real one under a key is hidden"
+        );
+        let real = format!("postgres://user:k8Q2v{}@localhost/db", "Lm4z".repeat(2));
+        let (out, n) = redact_in_place(&real).expect("a real-looking password is hidden");
+        assert_eq!(n, 1);
+        assert!(out.contains("user:[REDACTED]@localhost"));
     }
 }
