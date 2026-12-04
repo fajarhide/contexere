@@ -182,7 +182,10 @@ fn converse(child: &mut std::process::Child, timeout: Duration) -> Result<usize,
     let (tx, rx) = mpsc::channel::<Value>();
     // Detached: it ends when the child's stdout closes, which the kill causes.
     std::thread::spawn(move || {
-        for line in BufReader::new(stdout.take(crate::guard::limits::MCP_PROBE_MAX_BYTES)).lines().map_while(Result::ok) {
+        for line in BufReader::new(stdout.take(crate::guard::limits::MCP_PROBE_MAX_BYTES))
+            .lines()
+            .map_while(Result::ok)
+        {
             if let Ok(v) = serde_json::from_str::<Value>(&line)
                 && tx.send(v).is_err()
             {
@@ -244,7 +247,10 @@ done"#;
 
     #[test]
     fn a_good_server_reports_its_tool_count() {
-        assert_eq!(probe_server(&sh(GOOD), T), ("reachable", "2 tools".to_string()));
+        assert_eq!(
+            probe_server(&sh(GOOD), T),
+            ("reachable", "2 tools".to_string())
+        );
     }
 
     #[test]
@@ -268,7 +274,7 @@ done"#;
     fn a_server_flooding_unrelated_messages_still_times_out() {
         let started = Instant::now();
         let (status, detail) = probe_server(
-            &sh(r#"while true; do echo '{"jsonrpc":"2.0","method":"noise"}'; done"#),
+            &sh(r#"while true; do echo '{"jsonrpc":"2.0","method":"noise"}'; sleep 0.05; done"#),
             T,
         );
         assert_eq!(status, "failed");

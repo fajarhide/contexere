@@ -147,7 +147,10 @@ fn claude_at(settings: &Path, project_dir: &Path) -> (Masking, String) {
     match parse(settings) {
         None => decide_claude(&Value::Null, project_has_mask),
         Some(Ok(v)) => decide_claude(&v, project_has_mask),
-        Some(Err(())) => (Masking::Unknown, "settings could not be read or parsed".to_string()),
+        Some(Err(())) => (
+            Masking::Unknown,
+            "settings could not be read or parsed".to_string(),
+        ),
     }
 }
 
@@ -155,7 +158,10 @@ fn codex_at(config: &Path) -> (Masking, String) {
     match parse(config) {
         None => decide_codex(&Value::Null),
         Some(Ok(v)) => decide_codex(&v),
-        Some(Err(())) => (Masking::Unknown, "config could not be read or parsed".to_string()),
+        Some(Err(())) => (
+            Masking::Unknown,
+            "config could not be read or parsed".to_string(),
+        ),
     }
 }
 
@@ -210,15 +216,22 @@ mod tests {
         let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env(),
             "files":[{"path":"~/x","mode":"deny"},{"path":"~/y","mode":"mask"}]}},
             "network":{"tlsTerminate":{}}});
-        assert_eq!(decide_claude(&user, false), (Masking::On, "2 mask entries".to_string()));
+        assert_eq!(
+            decide_claude(&user, false),
+            (Masking::On, "2 mask entries".to_string())
+        );
     }
 
     #[test]
     fn claude_inactive_without_the_sandbox() {
-        let user = json!({"sandbox":{"credentials":{"envVars":mask_env()}},"network":{"tlsTerminate":{}}});
+        let user =
+            json!({"sandbox":{"credentials":{"envVars":mask_env()}},"network":{"tlsTerminate":{}}});
         let (m, d) = decide_claude(&user, false);
         assert_eq!(m, Masking::Inactive);
-        assert!(d.contains("sandbox.enabled") && !d.contains("tlsTerminate"), "{d}");
+        assert!(
+            d.contains("sandbox.enabled") && !d.contains("tlsTerminate"),
+            "{d}"
+        );
     }
 
     #[test]
@@ -226,7 +239,10 @@ mod tests {
         let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env()}}});
         let (m, d) = decide_claude(&user, false);
         assert_eq!(m, Masking::Inactive);
-        assert!(d.contains("network.tlsTerminate") && !d.contains("sandbox.enabled"), "{d}");
+        assert!(
+            d.contains("network.tlsTerminate") && !d.contains("sandbox.enabled"),
+            "{d}"
+        );
     }
 
     #[test]
@@ -279,13 +295,17 @@ mod tests {
 
     #[test]
     fn codex_on_with_a_table_proxy() {
-        let c = toml_of("[features]\ncredential_masking = true\n[features.network_proxy]\nenabled = true\n");
+        let c = toml_of(
+            "[features]\ncredential_masking = true\n[features.network_proxy]\nenabled = true\n",
+        );
         assert_eq!(decide_codex(&c).0, Masking::On);
     }
 
     #[test]
     fn codex_inactive_with_a_disabled_table_proxy() {
-        let c = toml_of("[features]\ncredential_masking = true\n[features.network_proxy]\nenabled = false\n");
+        let c = toml_of(
+            "[features]\ncredential_masking = true\n[features.network_proxy]\nenabled = false\n",
+        );
         assert_eq!(decide_codex(&c).0, Masking::Inactive);
     }
 
