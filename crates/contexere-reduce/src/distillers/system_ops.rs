@@ -1400,6 +1400,15 @@ fn is_a_secret_value(value: &str, whole_line: bool) -> bool {
     whole_line && !camel_case && bare.chars().any(|c| c.is_ascii_digit())
 }
 
+/// A URL password that docs and fixtures use as a stand-in, so hiding it only hides the example (#1210).
+fn is_placeholder_password(pw: &str) -> bool {
+    let lower = pw.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "pass" | "password" | "passwd" | "example" | "changeme" | "placeholder"
+    ) || (pw.len() >= 3 && lower.chars().all(|c| c == 'x' || c == '*'))
+}
+
 /// The structured shapes above, in one line, with how many were hidden.
 fn redact_structured(line: &str) -> Option<(String, u32)> {
     let mut count = 0u32;
@@ -1408,6 +1417,12 @@ fn redact_structured(line: &str) -> Option<(String, u32)> {
         format!("{}[REDACTED]", &c[1])
     });
     let text = URL_PASSWORD.replace_all(&text, |c: &regex::Captures| {
+        let (Some(head), Some(at)) = (c.get(1), c.get(2)) else {
+            return c[0].to_string();
+        };
+        if is_placeholder_password(&text[head.end()..at.start()]) {
+            return c[0].to_string();
+        }
         count += 1;
         format!("{}[REDACTED]{}", &c[1], &c[2])
     });
@@ -3124,5 +3139,18 @@ mod tests {
         let paths = ["/srv/données/a.rs", "/srv/donné/b.rs"];
 
         assert_eq!(common_dir_prefix(&paths), "/srv/");
+    }
+
+    #[test]
+    fn keeps_a_placeholder_url_password() {
+        // Built from pieces, so no source line is a credential-shaped URL.
+        for pw in ["pass", "Password", "example", "changeme", "xxxx", "***"] {
+            let line = format!("postgres://user:{pw}@localhost/db");
+            assert!(redact_in_place(&line).is_none(), "{pw} is a placeholder (#1210)");
+        }
+        let real = format!("postgres://user:k8Q2v{}@localhost/db", "Lm4z".repeat(2));
+        let (out, n) = redact_in_place(&real).expect("a real-looking password is hidden");
+        assert_eq!(n, 1);
+        assert!(out.contains("user:[REDACTED]@localhost"));
     }
 }
