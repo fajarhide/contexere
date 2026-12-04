@@ -145,8 +145,14 @@ pub fn run_scan(opts: &ScanOptions, cfg: &ScanConfig) -> ScanResult {
     if let Some(p) = &opts.session {
         // The file is parsed once, by the first requested agent.
         let agent = opts.agents.first().copied().unwrap_or(Agent::Claude);
-        coverage.push((agent, Coverage::Sessions(1)));
-        work.push((agent, p.clone()));
+        if !p.exists() {
+            coverage.push((agent, Coverage::NotFound));
+        } else if std::fs::File::open(p).is_err() {
+            coverage.push((agent, Coverage::Unreadable));
+        } else {
+            coverage.push((agent, Coverage::Sessions(1)));
+            work.push((agent, p.clone()));
+        }
     } else {
         for &agent in &opts.agents {
             match agent_files(agent, &opts.home, opts.config_dir.as_deref()) {
@@ -163,10 +169,10 @@ pub fn run_scan(opts: &ScanOptions, cfg: &ScanConfig) -> ScanResult {
     let workers = (std::thread::available_parallelism().map_or(1, |n| n.get()) / 2).max(1);
     let next = AtomicUsize::new(0);
     let merged = Mutex::new((HashMap::new(), 0usize));
+    lower_priority();
     std::thread::scope(|s| {
         for _ in 0..workers.min(work.len().max(1)) {
             s.spawn(|| {
-                lower_priority();
                 let mut local = HashMap::new();
                 let mut bad = 0;
                 while let Some((agent, path)) = work.get(next.fetch_add(1, Ordering::Relaxed)) {
@@ -290,6 +296,33 @@ mod tests {
         let r = run_scan(&o, &cfg());
         assert_eq!(r.findings.len(), 1);
         assert_eq!(r.findings[0].sessions, 1);
+    }
+
+    #[test]
+    fn session_file_missing_is_not_found() {
+        let d = tempfile::tempdir().unwrap();
+        let mut o = opts(d.path());
+        o.session = Some(d.path().join("nope.jsonl"));
+        let r = run_scan(&o, &cfg());
+        assert_eq!(r.coverage, vec![(Agent::Claude, Coverage::NotFound)]);
+        assert!(r.findings.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn session_file_unreadable_is_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        // Root reads a mode 000 file anyway, so the check cannot hold there.
+        if unsafe { libc::geteuid() } == 0 {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let p = session(d.path(), "a.jsonl", "2026-12-01", &fake("ghp_", 'a'));
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o000)).unwrap();
+        let mut o = opts(d.path());
+        o.session = Some(p);
+        let r = run_scan(&o, &cfg());
+        assert_eq!(r.coverage, vec![(Agent::Claude, Coverage::Unreadable)]);
     }
 
     #[test]
