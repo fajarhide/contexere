@@ -77,7 +77,8 @@ fn scrub_payload(input: &str) -> String {
     match serde_json::from_str::<serde_json::Value>(input) {
         Ok(mut v) => {
             walk(&mut v);
-            v.to_string()
+            // The text pass too: a field name beside its value is lost in the walk (#1214).
+            crate::distillers::system_ops::scrub(&v.to_string()).into_owned()
         }
         Err(_) => crate::distillers::system_ops::scrub(input).into_owned(),
     }
@@ -231,6 +232,31 @@ mod tests {
             saw_file = true;
             let body = std::fs::read_to_string(f.path()).expect("read");
             assert!(!body.contains(&value), "assignment value stored");
+        }
+        assert!(saw_file, "no transcript written");
+    }
+
+    /// A structured secret field is hidden too: the key sits beside the value (#1214).
+    #[test]
+    fn transcript_holds_no_structured_field_value() {
+        let (store, _dir) = get_store();
+        let tdir = tempdir().expect("tempdir");
+        crate::store::transcript::MOCK_TRANSCRIPT_DIR
+            .with(|d| *d.borrow_mut() = Some(tdir.path().to_path_buf()));
+        let session = Arc::new(Mutex::new(SessionState::new()));
+        let value = ["canary", "-", "77"].concat();
+        let input = json!({
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Bash",
+            "tool_input": { "command": "login", format!("pass{}", "word"): value },
+            "tool_response": { "stdout": "ok", "stderr": "" }
+        });
+        process_payload(&input.to_string(), store, session);
+        let mut saw_file = false;
+        for f in std::fs::read_dir(tdir.path()).expect("dir").flatten() {
+            saw_file = true;
+            let body = std::fs::read_to_string(f.path()).expect("read");
+            assert!(!body.contains(&value), "field value stored");
         }
         assert!(saw_file, "no transcript written");
     }

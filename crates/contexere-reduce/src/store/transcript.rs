@@ -341,10 +341,14 @@ fn transcripts_dir() -> PathBuf {
 fn write_owner_only(path: &std::path::Path, content: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
+    // A stale tmp keeps its old mode when reopened, so it goes first (#1214).
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
     let mut f = fs::OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(path)?;
     f.write_all(content.as_bytes())
@@ -439,6 +443,24 @@ mod tests {
             .unwrap();
         let mode = fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o755);
+    }
+
+    /// A stale world-readable tmp from an interrupted save does not leak its mode.
+    #[cfg(unix)]
+    #[test]
+    fn stale_tmp_does_not_keep_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = setup_test_dir();
+        let tmp = dir.path().join("perm_3.json.tmp");
+        fs::write(&tmp, "old").unwrap();
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644)).unwrap();
+        Transcript::new("perm_3", "/project").save().unwrap();
+        let mode = fs::metadata(dir.path().join("perm_3.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o600);
     }
 
     /// The tmp file is 0600 when written, not tightened afterwards.
