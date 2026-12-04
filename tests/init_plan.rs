@@ -1,12 +1,11 @@
-//! `init --plan` writes nothing, and install then reset gives the user's own bytes
-//! back (#1100). Drives the binary because every host path comes from `HOME`.
+//! `init --plan` writes nothing (#1100). Drives the binary because every host path comes from `HOME`.
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// Every host `init` supports: its init flag. `reset` takes the same flag.
+/// Every host `init` supports: its init flag.
 const HOSTS: [&str; 14] = [
     "--claude",
     "--cursor",
@@ -140,61 +139,4 @@ fn hermes_plan_shows_both_edits_to_config_yaml() {
     let text = said(&run(home.path(), &["init", "--hermes", "--plan"]));
     assert!(text.contains("mcp_servers:"), "{text}");
     assert!(text.contains("compression:"), "{text}");
-}
-
-/// A real install and `reset` hand back the config's bytes, backup gone.
-#[test]
-fn install_then_reset_restores_every_hosts_own_bytes() {
-    // Hosts whose install really rewrote a seeded file: otherwise the test proves nothing.
-    let mut proved = 0;
-    for flag in HOSTS {
-        let (home, seeded) = seeded_home(flag);
-        let before: Vec<_> = seeded
-            .iter()
-            .map(|p| std::fs::read(p).expect("read"))
-            .collect();
-        let installed = run(home.path(), &["init", flag]);
-        let changed = seeded
-            .iter()
-            .zip(&before)
-            .any(|(p, b)| std::fs::read(p).expect("read") != *b);
-        proved += usize::from(changed);
-        let reset = run(home.path(), &["reset", flag]);
-        assert!(reset.status.success(), "{flag}: {}", said(&reset));
-        for (path, bytes) in seeded.iter().zip(&before) {
-            let now = std::fs::read(path)
-                .unwrap_or_else(|e| panic!("{flag}: {} is gone after reset: {e}", path.display()));
-            assert_eq!(
-                now,
-                *bytes,
-                "{flag}: {} is not the user's bytes after reset. install said: {}",
-                path.display(),
-                said(&installed)
-            );
-            let mut bak = path.clone().into_os_string();
-            bak.push(".bak");
-            assert!(
-                !PathBuf::from(&bak).exists(),
-                "{flag}: {} left behind",
-                PathBuf::from(&bak).display()
-            );
-        }
-    }
-    assert!(proved >= 8, "only {proved} hosts changed a seeded file");
-}
-
-/// An edit made after install is the user's: reset keeps it and the backup stays.
-#[test]
-fn an_edit_after_install_survives_reset() {
-    let (home, seeded) = seeded_home("--gemini");
-    let path = seeded.first().expect("gemini has a config").clone();
-    run(home.path(), &["init", "--gemini"]);
-    let installed = std::fs::read_to_string(&path).expect("read");
-    std::fs::write(&path, installed.replacen('{', "{\"added_later\":1,", 1)).expect("edit");
-    run(home.path(), &["reset", "--gemini"]);
-    let after = std::fs::read_to_string(&path).expect("read");
-    assert!(after.contains("added_later"), "{after}");
-    let mut bak = path.into_os_string();
-    bak.push(".bak");
-    assert!(PathBuf::from(bak).exists(), "backup was removed");
 }

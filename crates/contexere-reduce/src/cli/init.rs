@@ -373,7 +373,6 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
     }
 
     if is_uninstall {
-        let restorable = crate::agents::restorable_files(&crate::agents::ClaudeIntegration);
         let (path, mut val) = crate::agents::claude::initialize_settings()?;
 
         crate::agents::claude::remove_omni_hooks(&mut val);
@@ -389,7 +388,6 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
 
         let new_content = serde_json::to_string_pretty(&val)?;
         crate::agents::write_config(&path, new_content)?;
-        crate::agents::restore_files(&restorable);
         println!("✓ Contexere hooks and MCP server uninstalled from Claude");
         return Ok(());
     }

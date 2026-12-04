@@ -207,10 +207,6 @@ pub(crate) fn write_config(
 struct Plan {
     files: Vec<(std::path::PathBuf, Option<String>, String)>,
     notes: Vec<String>,
-    /// Text a path reads back as, standing in for the disk (`restorable_files`).
-    overrides: Vec<(std::path::PathBuf, String)>,
-    /// Paths the install read, so a file it read but left as it was still counts.
-    reads: Vec<std::path::PathBuf>,
 }
 
 thread_local! {
@@ -221,39 +217,21 @@ thread_local! {
 /// Starts planning on this thread: `write_config`, `create_dir_all`,
 /// `remove_dir_all` and `plan_note` record instead of touching the disk.
 pub(crate) fn plan_begin() {
-    plan_begin_with(Vec::new());
-}
-
-fn plan_begin_with(overrides: Vec<(std::path::PathBuf, String)>) {
-    PLAN.with(|p| {
-        *p.borrow_mut() = Some(Plan {
-            overrides,
-            ..Plan::default()
-        })
-    });
+    PLAN.with(|p| *p.borrow_mut() = Some(Plan::default()));
 }
 
 /// What a read of `path` sees while planning: an earlier planned write, so an
 /// install that writes a file twice builds on its own first edit as the real one
-/// does, else an override. `None` outside a plan or for an untouched path.
+/// does. `None` outside a plan or for an untouched path.
 fn planned_text(path: &std::path::Path) -> Option<String> {
     let path = resolve_links(path).ok()?;
     PLAN.with(|p| {
-        let mut p = p.borrow_mut();
-        let plan = p.as_mut()?;
-        if !plan.reads.contains(&path) {
-            plan.reads.push(path.clone());
-        }
+        let p = p.borrow();
+        let plan = p.as_ref()?;
         plan.files
             .iter()
             .find(|(known, _, _)| *known == path)
             .map(|(_, _, new)| new.clone())
-            .or_else(|| {
-                plan.overrides
-                    .iter()
-                    .find(|(known, _)| *known == path)
-                    .map(|(_, text)| text.clone())
-            })
     })
 }
 
@@ -269,76 +247,6 @@ pub(crate) mod fs {
     }
 }
 
-/// Files whose `.bak` is still the user's own: the install of that backup gives
-/// exactly the bytes on disk now, so nothing was edited since. Pairs of (file, backup).
-/// Computed by planning the host's install twice, the second time with each backup
-/// standing in for its file.
-pub(crate) fn restorable_files(
-    agent: &dyn AgentIntegration,
-) -> Vec<(std::path::PathBuf, std::path::PathBuf)> {
-    let Ok(exe) = std::env::current_exe() else {
-        return Vec::new();
-    };
-    let exe = exe.to_string_lossy().to_string();
-    let run = |overrides| {
-        plan_begin_with(overrides);
-        let (outcome, _) = output::capture(|| agent.install(&exe));
-        let (files, reads) = plan_finish_with_reads();
-        outcome.ok().map(|()| (files, reads))
-    };
-    let backup_of = |path: &std::path::Path| {
-        let mut name = path.as_os_str().to_os_string();
-        name.push(".bak");
-        std::path::PathBuf::from(name)
-    };
-    // An install already in place may only read a file, so reads count too.
-    let Some((now, reads)) = run(Vec::new()) else {
-        return Vec::new();
-    };
-    let mut paths: Vec<_> = now.into_iter().map(|(path, _, _)| path).collect();
-    paths.extend(reads);
-    paths.dedup();
-    let candidates: Vec<_> = paths
-        .into_iter()
-        .filter_map(|path| {
-            let bak = std::fs::read_to_string(backup_of(&path)).ok()?;
-            Some((path, bak))
-        })
-        .collect();
-    let Some((again, _)) = run(candidates.clone()) else {
-        return Vec::new();
-    };
-    again
-        .into_iter()
-        .filter(|(path, _, new)| {
-            candidates.iter().any(|(p, _)| p == path)
-                && std::fs::read_to_string(path).is_ok_and(|disk| disk == *new)
-        })
-        .map(|(path, _, _)| {
-            let bak = backup_of(&path);
-            (path, bak)
-        })
-        .collect()
-}
-
-/// Puts each backup back over its file, verbatim, and removes the backup.
-pub(crate) fn restore_files(files: &[(std::path::PathBuf, std::path::PathBuf)]) {
-    for (path, bak) in files {
-        let _ = std::fs::rename(bak, path);
-    }
-}
-
-/// `uninstall`, then the user's original bytes back wherever they never touched
-/// the file after our install (#1100).
-pub(crate) fn uninstall_restoring(agent: &dyn AgentIntegration) -> anyhow::Result<()> {
-    let restorable = restorable_files(agent);
-    let outcome = agent.uninstall();
-    if outcome.is_ok() {
-        restore_files(&restorable);
-    }
-    outcome
-}
-
 /// Ends planning; per file its old text (`None` when new), new text, and the notes.
 #[allow(clippy::type_complexity)]
 pub(crate) fn plan_end() -> (
@@ -347,16 +255,6 @@ pub(crate) fn plan_end() -> (
 ) {
     let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
     (plan.files, plan.notes)
-}
-
-/// `plan_end` plus the paths the install read.
-#[allow(clippy::type_complexity)]
-fn plan_finish_with_reads() -> (
-    Vec<(std::path::PathBuf, Option<String>, String)>,
-    Vec<std::path::PathBuf>,
-) {
-    let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
-    (plan.files, plan.reads)
 }
 
 /// Records a write when planning; true means "do not write".

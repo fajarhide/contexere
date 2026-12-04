@@ -81,8 +81,6 @@ Sebelum `init` mengganti berkas konfigurasi host yang sudah ada, berkas itu disa
 bukan suntingan Contexere sebelumnya. Jalankan `--plan` dulu untuk melihat berkas mana
 yang tercakup.
 
-`contexere reset` (dan `init --uninstall` untuk Claude Code) mengembalikan cadangan apa adanya lalu menghapusnya, selama berkas itu masih persis hasil install Contexere dari cadangan tersebut. Kalau kamu mengubah berkasnya setelah install, uninstall biasa yang jalan dan cadangan tetap ada.
-
 ## Catatan
 
 `--all` satu-satunya flag yang menulis ke direktori saat ini. Selebihnya hanya

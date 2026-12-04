@@ -75,8 +75,6 @@ Before `init` replaces a host config file that already exists, it copies the fil
 `<file>.bak`. Only the first copy is kept, so the backup holds your original and not an
 earlier Contexere edit. Use `--plan` first to see which files that covers.
 
-`contexere reset` (and `init --uninstall` for Claude Code) puts the backup back verbatim and removes it when the file is still exactly what Contexere's install produced from that backup. If you edited the file after the install, the normal uninstall runs and the backup stays.
-
 ## Notes
 
 `--all` is the only flag that writes into the current directory. Everything else
