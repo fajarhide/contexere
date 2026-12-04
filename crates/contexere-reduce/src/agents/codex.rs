@@ -25,7 +25,7 @@ impl AgentIntegration for CodexIntegration {
 
     fn install(&self, exe_path: &str) -> anyhow::Result<()> {
         let codex_dir = get_codex_dir();
-        fs::create_dir_all(&codex_dir)?;
+        super::create_dir_all(&codex_dir)?;
 
         let config_path = codex_dir.join("config.toml");
         let mut content = if config_path.exists() {
@@ -371,7 +371,7 @@ fn codex_dir_from(codex_home: Option<std::ffi::OsString>, home: Option<PathBuf>)
 
 pub fn install_omni_hooks(exe_path: &str) -> anyhow::Result<()> {
     let hooks_path = get_codex_dir().join("hooks.json");
-    fs::create_dir_all(get_codex_dir())?;
+    super::create_dir_all(get_codex_dir())?;
 
     let mut val = if hooks_path.exists() {
         let content = fs::read_to_string(&hooks_path)?;

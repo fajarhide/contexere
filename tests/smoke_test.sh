@@ -91,6 +91,20 @@ check "version output" "$VERSION_OUT" "Contexere"
 echo "▸ Scenario 2: Help"
 HELP_OUT=$("$OMNI" help 2>&1)
 check "help shows init" "$HELP_OUT" "init"
+
+# `init --plan` names the file it would change and writes nothing (#1100).
+PLAN_HOME="$(mktemp -d)"
+PLAN_OUT=$(HOME="$PLAN_HOME" CLAUDE_CONFIG_DIR="" "$OMNI" init --claude --plan 2>&1) || true
+check "init --plan names the file" "$PLAN_OUT" "settings.json"
+TOTAL=$((TOTAL + 1))
+if [ -z "$(find "$PLAN_HOME" -mindepth 1)" ]; then
+    echo "  ✓ init --plan writes nothing"
+    PASS=$((PASS + 1))
+else
+    echo "  ✗ init --plan wrote under HOME"
+    FAIL=$((FAIL + 1))
+fi
+rm -rf "$PLAN_HOME"
 check "help shows stats" "$HELP_OUT" "stats"
 check "help shows session" "$HELP_OUT" "session"
 check "help shows doctor" "$HELP_OUT" "doctor"

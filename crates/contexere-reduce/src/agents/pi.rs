@@ -279,6 +279,9 @@ impl AgentIntegration for PiIntegration {
 }
 
 fn run_install(source: &str) -> anyhow::Result<()> {
+    if super::plan_note(format!("run: pi install {source}")) {
+        return Ok(());
+    }
     let pi_bin = find_pi_binary().ok_or_else(|| {
         anyhow::anyhow!(
             "Pi binary not found on PATH. Install Pi first: https://github.com/earendil-works/pi"

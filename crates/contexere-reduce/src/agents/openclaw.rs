@@ -127,10 +127,10 @@ impl AgentIntegration for OpenClawIntegration {
 
     fn install(&self, _exe_path: &str) -> anyhow::Result<()> {
         let dest = plugin_dir();
-        fs::create_dir_all(&dest)?;
+        super::create_dir_all(&dest)?;
 
         for (name, content) in PLUGIN_FILES {
-            fs::write(dest.join(name), content)?;
+            super::write_config(dest.join(name), content)?;
         }
 
         crate::agent_report!(
@@ -148,7 +148,7 @@ impl AgentIntegration for OpenClawIntegration {
         let forgot = forget_legacy_plugin(&mut config, &legacy.to_string_lossy());
         if register_plugin_path(&mut config, &dest.to_string_lossy()) || forgot {
             if let Some(parent) = cfg_path.parent() {
-                fs::create_dir_all(parent)?;
+                super::create_dir_all(parent)?;
             }
             super::write_config(&cfg_path, serde_json::to_string_pretty(&config)?)?;
             crate::agent_report!(
@@ -160,7 +160,7 @@ impl AgentIntegration for OpenClawIntegration {
         // Two copies would both load and distill every result twice. Removed only
         // after the config stopped naming it, so a failed write keeps a working plugin.
         if legacy.exists() {
-            fs::remove_dir_all(&legacy)?;
+            super::remove_dir_all(&legacy)?;
             crate::agent_report!(
                 "  {} Removed the old plugin at ~/.openclaw/plugins/{LEGACY_ID}/",
                 "✓".green()
@@ -179,7 +179,7 @@ impl AgentIntegration for OpenClawIntegration {
         let dirs = [plugin_dir(), legacy_plugin_dir()];
         for dest in &dirs {
             if dest.exists() {
-                fs::remove_dir_all(dest)?;
+                super::remove_dir_all(dest)?;
                 crate::agent_report!(
                     "  {} Removed OpenClaw plugin from ~/.openclaw/plugins/",
                     "✓".yellow()

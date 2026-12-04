@@ -167,6 +167,9 @@ pub(crate) fn write_config(
     contents: impl AsRef<[u8]>,
 ) -> std::io::Result<()> {
     let path = resolve_links(path.as_ref())?;
+    if plan_record(&path, contents.as_ref()) {
+        return Ok(());
+    }
     let sibling = |suffix: &str| {
         let mut name = path.clone().into_os_string();
         name.push(suffix);
@@ -197,6 +200,112 @@ pub(crate) fn write_config(
     }
     written
 }
+
+/// What `init --plan` collected: a host config's first-seen and latest bytes, in
+/// write order, plus actions that are not file writes.
+#[derive(Default)]
+struct Plan {
+    files: Vec<(std::path::PathBuf, Option<String>, String)>,
+    notes: Vec<String>,
+}
+
+thread_local! {
+    // Thread-local so a plan in one test never swallows another test's writes.
+    static PLAN: std::cell::RefCell<Option<Plan>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Starts planning on this thread: `write_config`, `create_dir_all`,
+/// `remove_dir_all` and `plan_note` record instead of touching the disk.
+pub(crate) fn plan_begin() {
+    PLAN.with(|p| *p.borrow_mut() = Some(Plan::default()));
+}
+
+/// Ends planning; per file its old text (`None` when new), new text, and the notes.
+#[allow(clippy::type_complexity)]
+pub(crate) fn plan_end() -> (
+    Vec<(std::path::PathBuf, Option<String>, String)>,
+    Vec<String>,
+) {
+    let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
+    (plan.files, plan.notes)
+}
+
+/// Records a write when planning; true means "do not write".
+fn plan_record(path: &std::path::Path, contents: &[u8]) -> bool {
+    PLAN.with(|p| {
+        let mut p = p.borrow_mut();
+        let Some(plan) = p.as_mut() else { return false };
+        let new = String::from_utf8_lossy(contents).into_owned();
+        match plan.files.iter_mut().find(|(known, _, _)| known == path) {
+            Some(entry) => entry.2 = new,
+            None => {
+                let old = std::fs::read(path)
+                    .ok()
+                    .map(|b| String::from_utf8_lossy(&b).into_owned());
+                plan.files.push((path.to_path_buf(), old, new));
+            }
+        }
+        true
+    })
+}
+
+/// Records a non-file action when planning; true means "do not do it".
+pub(crate) fn plan_note(note: String) -> bool {
+    PLAN.with(|p| match p.borrow_mut().as_mut() {
+        Some(plan) => {
+            plan.notes.push(note);
+            true
+        }
+        None => false,
+    })
+}
+
+pub(crate) fn create_dir_all(path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    if PLAN.with(|p| p.borrow().is_some()) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(path)
+}
+
+pub(crate) fn remove_dir_all(path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    if plan_note(format!("remove directory {}", path.as_ref().display())) {
+        return Ok(());
+    }
+    std::fs::remove_dir_all(path)
+}
+
+/// A single-hunk line diff of two texts: the shared head and tail are context, the
+/// middle is removed then added. Not minimal, but never wrong.
+// shortcut: one hunk per file, upgrade to an LCS diff if a host config grows many scattered edits.
+pub(crate) fn line_diff(old: &str, new: &str) -> String {
+    let (a, b): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+    let head = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let tail = a[head..]
+        .iter()
+        .rev()
+        .zip(b[head..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (a_mid, b_mid) = (&a[head..a.len() - tail], &b[head..b.len() - tail]);
+    let before = head.saturating_sub(PLAN_CONTEXT_LINES);
+    let mut out = String::new();
+    for line in &a[before..head] {
+        out.push_str(&format!(" {line}\n"));
+    }
+    for line in a_mid {
+        out.push_str(&format!("-{line}\n"));
+    }
+    for line in b_mid {
+        out.push_str(&format!("+{line}\n"));
+    }
+    for line in a[a.len() - tail..].iter().take(PLAN_CONTEXT_LINES) {
+        out.push_str(&format!(" {line}\n"));
+    }
+    out
+}
+
+/// Context lines kept around the changed block in a `--plan` diff.
+const PLAN_CONTEXT_LINES: usize = 3;
 
 /// The file a path names, through any symlinks, dangling ones included: a link to a
 /// target that does not exist yet must create the target, not be replaced (review

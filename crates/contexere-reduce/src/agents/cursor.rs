@@ -259,9 +259,9 @@ fn install_cursor_rule() -> anyhow::Result<()> {
 
     let path = project_rule_path();
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
+        super::create_dir_all(parent)?;
     }
-    fs::write(&path, rule)?;
+    super::write_config(&path, rule)?;
     crate::agent_report!(
         "  {} Wrote {} so the agent reaches for {}",
         "✓".green(),
@@ -331,7 +331,7 @@ fn get_hooks_path() -> PathBuf {
 fn initialize_mcp_config() -> anyhow::Result<(PathBuf, Value)> {
     let mcp_path = get_mcp_path();
     if let Some(parent) = mcp_path.parent() {
-        fs::create_dir_all(parent)?;
+        super::create_dir_all(parent)?;
     }
     let val = super::read_json_config(&mcp_path)?;
     Ok((mcp_path, val))
@@ -392,7 +392,7 @@ pub fn install_omni_hooks(exe_path: &str) -> anyhow::Result<()> {
 /// The path is a parameter so tests never set `HOME` for real.
 fn install_omni_hooks_at(hooks_path: &PathBuf, exe_path: &str) -> anyhow::Result<()> {
     if let Some(parent) = hooks_path.parent() {
-        fs::create_dir_all(parent)?;
+        super::create_dir_all(parent)?;
     }
 
     let mut val = super::read_json_config(hooks_path)?;

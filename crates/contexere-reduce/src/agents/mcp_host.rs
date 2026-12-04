@@ -141,7 +141,7 @@ impl AgentIntegration for &'static McpHost {
     fn install(&self, exe_path: &str) -> anyhow::Result<()> {
         let path = self.path();
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
+            super::create_dir_all(parent)?;
         }
 
         let mut val = super::read_json_config(&path)?;

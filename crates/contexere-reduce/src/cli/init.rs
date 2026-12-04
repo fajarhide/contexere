@@ -33,6 +33,10 @@ const FLAGS: super::Flags = &[
     ("--mcp", "Only register MCP server"),
     ("--status", "Check current installation status"),
     ("--uninstall", "Remove Contexere hooks and MCP server"),
+    (
+        "--plan",
+        "Show each file that would change, with a diff, and write nothing",
+    ),
 ];
 
 /// Where `FLAGS` stops listing agents and starts listing Claude-specific flags.
@@ -69,6 +73,10 @@ fn print_help() {
     println!(
         "  contexere init --claude    {}",
         "# Setup for Claude Code".bright_black()
+    );
+    println!(
+        "  contexere init --claude --plan  {}",
+        "# Preview the changes, write nothing".bright_black()
     );
     println!(
         "  contexere init --all       {}",
@@ -141,6 +149,12 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
     let is_all = super::has_flag(args, "--all");
     let is_status = super::has_flag(args, "--status");
     let is_uninstall = super::has_flag(args, "--uninstall");
+    let is_plan = super::has_flag(args, "--plan");
+    if is_plan && (is_uninstall || is_status) {
+        anyhow::bail!(
+            "--plan previews an install; it cannot be combined with --status or --uninstall"
+        );
+    }
 
     if is_all {
         is_claude = true;
@@ -253,10 +267,11 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
         super::print_rule();
         println!();
 
-        let proceed = dialoguer::Confirm::new()
-            .with_prompt("Proceed with installation?")
-            .default(true)
-            .interact()?;
+        let proceed = is_plan
+            || dialoguer::Confirm::new()
+                .with_prompt("Proceed with installation?")
+                .default(true)
+                .interact()?;
 
         if !proceed {
             return Ok(());
@@ -382,7 +397,16 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
 
     for agent in integrations {
         if target_ids.contains(&agent.id()) {
-            println!("{}", format!("🤖 {} Setup", agent.name()).bold().cyan());
+            println!(
+                "{}",
+                format!(
+                    "🤖 {} {}",
+                    agent.name(),
+                    if is_plan { "Plan" } else { "Setup" }
+                )
+                .bold()
+                .cyan()
+            );
 
             // Pi alone refuses when its binary is absent, and `--all` means the
             // hosts on this machine, so that absence must not fail the run.
@@ -392,7 +416,7 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
             }
 
             // `--hook` and `--mcp` each mean one half (#757).
-            let outcome = match (
+            let install = || match (
                 agent.id(),
                 claude_halves(is_claude, is_all, is_hook, is_mcp),
             ) {
@@ -400,6 +424,23 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
                 ("claude", (false, true)) => crate::agents::claude::install_mcp_server(&exe_path),
                 _ => agent.install(&exe_path),
             };
+            if is_plan {
+                // The install's own "Installed ..." lines would claim a write that
+                // did not happen, so they are captured and dropped.
+                crate::agents::plan_begin();
+                let (outcome, _) = crate::agents::output::capture(install);
+                let (files, notes) = crate::agents::plan_end();
+                match outcome {
+                    Ok(()) => print!("{}", plan_text(&files, &notes)),
+                    Err(e) => {
+                        eprintln!("  {} Failed: {}", "✗".red(), e);
+                        failed.push(agent.name());
+                    }
+                }
+                println!();
+                continue;
+            }
+            let outcome = install();
             let installed = outcome.is_ok();
             match outcome {
                 Err(e) => {
@@ -432,6 +473,35 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
         anyhow::bail!("not installed: {}", failed.join(", "));
     }
     Ok(())
+}
+
+/// What `--plan` prints for one host: each file with a diff of what install would
+/// write, and the actions that are not file writes. The diff goes through `scrub`,
+/// because a config can hold an API key or an MCP env value.
+fn plan_text(files: &[(std::path::PathBuf, Option<String>, String)], notes: &[String]) -> String {
+    let mut out = String::new();
+    for (path, old, new) in files {
+        if old.as_deref() == Some(new.as_str()) {
+            out.push_str(&format!("  = {} (unchanged)\n", path.display()));
+            continue;
+        }
+        let verb = if old.is_some() { "change" } else { "create" };
+        out.push_str(&format!("  ~ {verb} {}\n", path.display()));
+        if old.is_some() {
+            out.push_str("    backup: the first copy is kept beside it as <file>.bak\n");
+        }
+        let diff = crate::agents::line_diff(old.as_deref().unwrap_or(""), new);
+        for line in crate::distillers::system_ops::scrub(&diff).lines() {
+            out.push_str(&format!("    {line}\n"));
+        }
+    }
+    for note in notes {
+        out.push_str(&format!("  ~ would {note}\n"));
+    }
+    if out.is_empty() {
+        out.push_str("  = nothing to change\n");
+    }
+    out
 }
 
 #[cfg(test)]
@@ -532,5 +602,64 @@ mod tests {
             FLAGS[AGENT_FLAGS].0, "--all",
             "first non-agent flag moved; AGENT_FLAGS is stale"
         );
+    }
+
+    /// `--plan` writes nothing, names the file, and hides a key sitting in the diff.
+    #[test]
+    fn plan_writes_nothing_names_the_file_and_hides_a_key() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("cfg").join(".claude.json");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        let seed = "{\n  \"mcpServers\": {\n    \"other\": {\n      \"env\": {\n        \"OPENAI_API_KEY\": \"sk-canary0123456789abcdef0123456789\"\n      }\n    }\n  }\n}";
+        std::fs::write(&path, seed).expect("seed");
+        let tree = || {
+            let mut names: Vec<_> = walk(dir.path());
+            names.sort();
+            names
+        };
+        let before = tree();
+
+        crate::agents::plan_begin();
+        crate::agents::claude::install_mcp_server_at(path.clone(), "/x/contexere").expect("plan");
+        let (files, notes) = crate::agents::plan_end();
+
+        assert_eq!(before, tree(), "plan touched the disk");
+        assert_eq!(std::fs::read_to_string(&path).expect("read"), seed);
+        let text = plan_text(&files, &notes);
+        assert!(text.contains(&path.display().to_string()), "{text}");
+        assert!(text.contains("+"), "{text}");
+        assert!(!text.contains("sk-canary0123456789abcdef"), "{text}");
+    }
+
+    /// A planned dir is not created and a real write keeps the old bytes in `.bak`.
+    #[test]
+    fn plan_creates_no_directory_and_a_real_write_keeps_a_backup() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("new-profile").join(".claude.json");
+        crate::agents::plan_begin();
+        crate::agents::claude::install_mcp_server_at(path.clone(), "/x/contexere").expect("plan");
+        let (files, _) = crate::agents::plan_end();
+        assert_eq!(files.len(), 1);
+        assert!(!dir.path().join("new-profile").exists());
+
+        let old = "{\"theirs\": 1}";
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&path, old).expect("seed");
+        crate::agents::claude::install_mcp_server_at(path.clone(), "/x/contexere").expect("real");
+        let backup = std::fs::read_to_string(dir.path().join("new-profile/.claude.json.bak"));
+        assert_eq!(backup.expect("backup"), old);
+    }
+
+    fn walk(root: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(root).expect("read_dir").flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                out.extend(walk(&p));
+            } else {
+                out.push((p.clone(), std::fs::read(&p).expect("read")));
+            }
+        }
+        out
     }
 }

@@ -22,7 +22,7 @@ impl AgentIntegration for ClineIntegration {
     fn install(&self, exe_path: &str) -> anyhow::Result<()> {
         let settings_path = get_cline_path();
         if let Some(parent) = settings_path.parent() {
-            fs::create_dir_all(parent)?;
+            super::create_dir_all(parent)?;
         }
 
         let mut val = super::read_json_config(&settings_path)?;
