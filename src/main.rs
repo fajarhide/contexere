@@ -94,6 +94,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         "SET UP",
+        "scan",
+        "Find keys your agents already sent to the provider",
+    ),
+    (
+        "SET UP",
         "carry",
         "List the MCP servers your agents use, without secrets",
     ),
@@ -490,6 +495,7 @@ fn main() {
                         std::process::exit(1);
                     }
                 }
+                "scan" => std::process::exit(cli::scan::run(&args)),
                 "doctor" => {
                     if let Err(e) = cli::doctor::run(&args) {
                         eprintln!("[contexere] Doctor error: {}", e);
