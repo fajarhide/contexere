@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::guard::config::load_config;
+use crate::guard::config::{ScanConfig, load_config};
 use crate::paths;
 use crate::scan::known::no_leaky_ignores;
 use crate::scan::transcripts::Agent;
@@ -51,10 +51,17 @@ fn parse(args: &[String]) -> Result<ScanOptions, String> {
         ),
     };
     let home = dirs::home_dir().ok_or("cannot find the home directory")?;
+    let session = super::flag_value(args, "--session").map(PathBuf::from);
+    if let Some(p) = &session
+        && let Err(e) =
+            std::fs::File::open(p).and_then(|mut f| std::io::Read::read(&mut f, &mut [0u8; 1]))
+    {
+        return Err(format!("`--session {}` cannot be read: {e}", p.display()));
+    }
     Ok(ScanOptions {
         agents,
         since,
-        session: super::flag_value(args, "--session").map(PathBuf::from),
+        session,
         home,
         config_dir: std::env::var_os("CLAUDE_CONFIG_DIR")
             .filter(|v| !v.is_empty())
@@ -78,7 +85,14 @@ pub fn run(args: &[String]) -> i32 {
             return 2;
         }
     };
-    let mut cfg = load_config().scan.unwrap_or_default();
+    let mut cfg = match load_config().scan.map(ScanConfig::from_value) {
+        None => ScanConfig::default(),
+        Some(Ok(c)) => c,
+        Some(Err(e)) => {
+            eprintln!("contexere scan: the [scan] section of config.toml is invalid: {e}");
+            return 2;
+        }
+    };
     // In memory only: one ignore list serves no-leaky and this command.
     for e in no_leaky_ignores(&opts.home) {
         if !cfg.ignore.iter().any(|x| x.fp == e.fp) {
@@ -99,28 +113,35 @@ pub fn run(args: &[String]) -> i32 {
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| std::fs::write(&path, &body));
+    if let Err(e) = &saved {
+        eprintln!(
+            "contexere scan: could not write the report to {}: {e}",
+            path.display()
+        );
+    }
     let code = result.exit_code();
 
     if super::has_flag(args, "--json") {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&report::render_json(&result)).unwrap_or_default()
-        );
+        let mut doc = report::render_json(&result);
+        doc["report"] = serde_json::json!(saved.is_ok().then(|| path.display().to_string()));
+        println!("{}", serde_json::to_string_pretty(&doc).unwrap_or_default());
     } else {
         print!("{body}");
-        match saved {
-            Ok(()) => println!("\nReport: {}", path.display()),
-            Err(e) => eprintln!(
-                "\ncontexere scan: could not write the report to {}: {e}",
-                path.display()
-            ),
+        if saved.is_ok() {
+            println!("\nReport: {}", path.display());
         }
+        let unchecked = result.unchecked();
         println!(
             "{}",
             if code == 1 {
-                "Exit 1: act on the findings above."
+                "Exit 1: act on the findings above.".to_string()
+            } else if unchecked.is_empty() {
+                "Exit 0: nothing to act on.".to_string()
             } else {
-                "Exit 0: nothing to act on."
+                format!(
+                    "Exit 0: nothing found, but {} could not be read and was not checked.",
+                    unchecked.join(", ")
+                )
             }
         );
     }

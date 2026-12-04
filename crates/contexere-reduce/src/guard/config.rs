@@ -65,7 +65,8 @@ impl AgentConfig {
 pub struct OmniConfig {
     pub global: Option<AgentConfig>,
     pub agents: Option<std::collections::HashMap<String, AgentConfig>>,
-    pub scan: Option<ScanConfig>,
+    /// Kept raw: `contexere scan` parses it, so a typo here cannot reset the hooks' config.
+    pub scan: Option<toml::Value>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -76,12 +77,52 @@ pub struct ScanConfig {
     pub known_sources: Vec<String>,
 }
 
+impl ScanConfig {
+    pub fn from_value(v: toml::Value) -> Result<Self, String> {
+        v.try_into()
+            .map_err(|e: toml::de::Error| e.message().to_string())
+    }
+}
+
 /// A fingerprint the owner has accepted, optionally with when and why.
 #[derive(Debug, Deserialize, Clone)]
+#[serde(from = "RawIgnore")]
 pub struct IgnoreEntry {
     pub fp: String,
     pub date: Option<String>,
     pub note: Option<String>,
+}
+
+/// `"fp"` alone (no-leaky's form) or a table; `date` may be a string or a native TOML date.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawIgnore {
+    Fp(String),
+    Full {
+        fp: String,
+        date: Option<toml::Value>,
+        note: Option<String>,
+    },
+}
+
+impl From<RawIgnore> for IgnoreEntry {
+    fn from(r: RawIgnore) -> Self {
+        match r {
+            RawIgnore::Fp(fp) => IgnoreEntry {
+                fp,
+                date: None,
+                note: None,
+            },
+            RawIgnore::Full { fp, date, note } => IgnoreEntry {
+                fp,
+                date: date.map(|d| match d {
+                    toml::Value::String(s) => s,
+                    other => other.to_string(),
+                }),
+                note,
+            },
+        }
+    }
 }
 
 impl OmniConfig {
@@ -173,16 +214,37 @@ mod tests {
         assert_eq!(cfg.route_thresholds(), (0.70, 0.30));
     }
 
+    fn scan_of(toml_text: &str) -> Result<ScanConfig, String> {
+        let cfg: OmniConfig = toml::from_str(toml_text).unwrap();
+        ScanConfig::from_value(cfg.scan.unwrap())
+    }
+
     #[test]
     fn parses_scan_section() {
-        let cfg: OmniConfig = toml::from_str(
+        let scan = scan_of(
             "[scan]\nknown_sources = [\"~/work\"]\n[[scan.ignore]]\nfp = \"aaaa1111\"\ndate = \"2026-12-01\"\n[[scan.ignore]]\nfp = \"bbbb2222\"\nnote = \"rotated\"\n",
         )
         .unwrap();
-        let scan = cfg.scan.unwrap();
         assert_eq!(scan.known_sources, ["~/work"]);
         assert_eq!(scan.ignore.len(), 2);
         assert_eq!(scan.ignore[1].note.as_deref(), Some("rotated"));
         assert!(toml::from_str::<OmniConfig>("").unwrap().scan.is_none());
+    }
+
+    #[test]
+    fn scan_date_and_plain_fp_forms() {
+        let scan =
+            scan_of("[scan]\nignore = [\"cccc3333\", { fp = \"dddd4444\", date = 2026-12-04 }]\n")
+                .unwrap();
+        assert_eq!(scan.ignore[0].fp, "cccc3333");
+        assert_eq!(scan.ignore[1].date.as_deref(), Some("2026-12-04"));
+    }
+
+    #[test]
+    fn malformed_scan_leaves_the_other_fields() {
+        let cfg: OmniConfig =
+            toml::from_str("[global]\nmode = \"aggressive\"\n[scan]\nignore = 5\n").unwrap();
+        assert!(cfg.global.is_some());
+        assert!(ScanConfig::from_value(cfg.scan.unwrap()).is_err());
     }
 }

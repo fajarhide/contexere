@@ -23,7 +23,7 @@ Ia hanya membaca. Ia tidak menghapus, menyamarkan, atau merotasi apa pun.
 | `--since <tanggal>` | Hanya sesi pada atau setelah `YYYY-MM-DD` |
 | `--session <file>` | Pindai satu file transkrip |
 | `--report <file>` | Tempat menulis laporan (bawaan `~/.contexere/scan/<tanggal>.md`) |
-| `--json` | Keluaran untuk mesin |
+| `--json` | Keluaran untuk mesin; `report` berisi path laporan, atau `null` bila laporan gagal ditulis |
 | `--help`, `-h` | Bantuan |
 
 ## Yang dibaca
@@ -56,9 +56,9 @@ salah satunya tanpa laporan pernah menyimpan kuncinya.
 
 | kode | arti |
 |---|---|
-| `0` | Tidak ada yang perlu ditindak: tanpa temuan, atau hanya kunci publik dan yang diabaikan |
+| `0` | Tidak ada yang perlu ditindak: tanpa temuan, atau hanya kunci publik dan yang diabaikan. Bila transkrip suatu agent tidak bisa dibaca, baris terakhir menyebut agent itu belum diperiksa |
 | `1` | Ada setidaknya satu rahasia yang perlu ditindak |
-| `2` | Flag atau nilai salah |
+| `2` | Flag atau nilai salah, file `--session` yang tidak bisa dibaca, atau bagian `[scan]` di `config.toml` yang tidak valid |
 
 ## Mengabaikan sidik jari
 

@@ -23,7 +23,7 @@ It only reads. It does not delete, redact or rotate anything.
 | `--since <date>` | Only sessions on or after `YYYY-MM-DD` |
 | `--session <file>` | Scan one transcript file |
 | `--report <file>` | Where to write the report (default `~/.contexere/scan/<date>.md`) |
-| `--json` | Machine readable |
+| `--json` | Machine readable; `report` holds the report path, or `null` when it could not be written |
 | `--help`, `-h` | Help |
 
 ## What it reads
@@ -56,9 +56,9 @@ the report ever holding the key.
 
 | code | meaning |
 |---|---|
-| `0` | Nothing to act on: no findings, or only public keys and ignored ones |
+| `0` | Nothing to act on: no findings, or only public keys and ignored ones. If an agent's transcripts could not be read, the last line names it as not checked |
 | `1` | At least one secret to act on |
-| `2` | Bad flag or value |
+| `2` | Bad flag or value, a `--session` file that cannot be read, or an invalid `[scan]` section in `config.toml` |
 
 ## Ignoring a fingerprint
 

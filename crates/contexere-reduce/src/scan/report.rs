@@ -78,7 +78,7 @@ fn coverage_line(r: &ScanResult) -> String {
     let since = r.since.map(|d| format!(" since {d}")).unwrap_or_default();
     format!(
         "Scanned {}{since}: {}",
-        plural(total, "session", "sessions"),
+        plural(total, "session file", "session files"),
         parts.join(", ")
     )
 }

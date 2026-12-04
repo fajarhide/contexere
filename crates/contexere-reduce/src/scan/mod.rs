@@ -56,6 +56,15 @@ pub struct ScanResult {
 }
 
 impl ScanResult {
+    /// Agents whose transcripts exist but could not be read, so they are not checked.
+    pub fn unchecked(&self) -> Vec<&'static str> {
+        self.coverage
+            .iter()
+            .filter(|(_, c)| *c == Coverage::Unreadable)
+            .map(|(a, _)| a.label())
+            .collect()
+    }
+
     /// Public-tier keys and ignored fingerprints do not fail a scan.
     pub fn exit_code(&self) -> i32 {
         i32::from(
@@ -93,7 +102,7 @@ fn scan_file(
     let mut map: HashMap<String, Finding> = HashMap::new();
     let bad = for_each_event(agent, path, |ev| {
         if let Some(s) = since
-            && ev.day.is_none_or(|d| d < s)
+            && ev.day.is_some_and(|d| d < s)
         {
             return;
         }
@@ -291,6 +300,23 @@ mod tests {
     }
 
     #[test]
+    fn since_keeps_events_without_a_day() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join(".claude/projects/p/u.jsonl");
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        let line = serde_json::json!({
+            "type": "user",
+            "message": {"content": format!("here is {} ok", fake("ghp_", 'a'))},
+        });
+        fs::write(&p, format!("{line}\n")).unwrap();
+        let mut o = opts(d.path());
+        o.since = NaiveDate::from_ymd_opt(2026, 12, 1);
+        let r = run_scan(&o, &cfg());
+        assert_eq!(r.findings.len(), 1);
+        assert_eq!(r.findings[0].first, None);
+    }
+
+    #[test]
     fn session_limits_to_one_file() {
         let d = tempfile::tempdir().unwrap();
         session(d.path(), "a.jsonl", "2026-12-01", &fake("ghp_", 'a'));
@@ -319,6 +345,7 @@ mod tests {
         o.session = Some(d.path().to_path_buf());
         let r = run_scan(&o, &cfg());
         assert_eq!(r.coverage, vec![(Agent::Claude, Coverage::Unreadable)]);
+        assert_eq!(r.unchecked(), ["Claude Code"]);
     }
 
     #[test]
