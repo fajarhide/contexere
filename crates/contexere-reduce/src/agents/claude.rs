@@ -1,7 +1,7 @@
+use super::fs;
 use crate::agents::AgentIntegration;
 use colored::*;
 use serde_json::{Value, json};
-use super::fs;
 use std::path::PathBuf;
 
 /// Which tool results Claude Code hands to the PostToolUse hook, as a regex.

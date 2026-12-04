@@ -2,10 +2,10 @@
 //! table: adding an MCP host is a row (#443). `cline`, `openclaw` and the Full
 //! tier hosts stay out because they genuinely do more.
 
+use super::fs;
 use crate::agents::AgentIntegration;
 use colored::*;
 use serde_json::json;
-use super::fs;
 use std::path::PathBuf;
 
 /// Where a host's config lives.

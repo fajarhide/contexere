@@ -477,7 +477,9 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
 const SECRET_CONTAINERS: [&str; 3] = ["env", "headers", "environment"];
 
 fn is_secret_container(key: &str) -> bool {
-    SECRET_CONTAINERS.iter().any(|c| key.eq_ignore_ascii_case(c))
+    SECRET_CONTAINERS
+        .iter()
+        .any(|c| key.eq_ignore_ascii_case(c))
 }
 
 /// A key named like a credential, whatever shape its value has.
@@ -560,7 +562,11 @@ fn mask_lines(text: &str) -> String {
     let mut out = Vec::new();
     for line in text.lines() {
         if let Some(c) = header.captures(line) {
-            let last = c[1].rsplit('.').next().unwrap_or("").trim_matches(['"', '\'', ' ']);
+            let last = c[1]
+                .rsplit('.')
+                .next()
+                .unwrap_or("")
+                .trim_matches(['"', '\'', ' ']);
             toml_env = is_secret_container(last);
             block = None;
             out.push(line.to_string());
@@ -808,7 +814,8 @@ mod tests {
     fn plan_text_hides_a_shapeless_env_value() {
         let shapeless = "Qm9ndXNWYWx1ZTAxMjM0";
         let old = format!(r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}}}}}}}}"#);
-        let new = format!(r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}}}},"contexere":{{}}}}}}"#);
+        let new =
+            format!(r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}}}},"contexere":{{}}}}}}"#);
         let files = vec![(std::path::PathBuf::from("/h/c.json"), Some(old), new)];
         let text = plan_text(&files, &[]);
         assert!(!text.contains(shapeless), "{text}");

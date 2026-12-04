@@ -209,6 +209,8 @@ struct Plan {
     notes: Vec<String>,
     /// Text a path reads back as, standing in for the disk (`restorable_files`).
     overrides: Vec<(std::path::PathBuf, String)>,
+    /// Paths the install read, so a file it read but left as it was still counts.
+    reads: Vec<std::path::PathBuf>,
 }
 
 thread_local! {
@@ -237,8 +239,11 @@ fn plan_begin_with(overrides: Vec<(std::path::PathBuf, String)>) {
 fn planned_text(path: &std::path::Path) -> Option<String> {
     let path = resolve_links(path).ok()?;
     PLAN.with(|p| {
-        let p = p.borrow();
-        let plan = p.as_ref()?;
+        let mut p = p.borrow_mut();
+        let plan = p.as_mut()?;
+        if !plan.reads.contains(&path) {
+            plan.reads.push(path.clone());
+        }
         plan.files
             .iter()
             .find(|(known, _, _)| *known == path)
@@ -278,25 +283,29 @@ pub(crate) fn restorable_files(
     let run = |overrides| {
         plan_begin_with(overrides);
         let (outcome, _) = output::capture(|| agent.install(&exe));
-        let (files, _) = plan_end();
-        outcome.ok().map(|()| files)
+        let (files, reads) = plan_finish_with_reads();
+        outcome.ok().map(|()| (files, reads))
     };
     let backup_of = |path: &std::path::Path| {
         let mut name = path.as_os_str().to_os_string();
         name.push(".bak");
         std::path::PathBuf::from(name)
     };
-    let Some(now) = run(Vec::new()) else {
+    // An install already in place may only read a file, so reads count too.
+    let Some((now, reads)) = run(Vec::new()) else {
         return Vec::new();
     };
-    let candidates: Vec<_> = now
+    let mut paths: Vec<_> = now.into_iter().map(|(path, _, _)| path).collect();
+    paths.extend(reads);
+    paths.dedup();
+    let candidates: Vec<_> = paths
         .into_iter()
-        .filter_map(|(path, _, _)| {
+        .filter_map(|path| {
             let bak = std::fs::read_to_string(backup_of(&path)).ok()?;
             Some((path, bak))
         })
         .collect();
-    let Some(again) = run(candidates.clone()) else {
+    let Some((again, _)) = run(candidates.clone()) else {
         return Vec::new();
     };
     again
@@ -338,6 +347,15 @@ pub(crate) fn plan_end() -> (
 ) {
     let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
     (plan.files, plan.notes)
+}
+
+/// `plan_end` plus the paths the install read.
+fn plan_finish_with_reads() -> (
+    Vec<(std::path::PathBuf, Option<String>, String)>,
+    Vec<std::path::PathBuf>,
+) {
+    let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
+    (plan.files, plan.reads)
 }
 
 /// Records a write when planning; true means "do not write".

@@ -55,7 +55,10 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
         .flatten()
         .filter(|e| !e.path().ends_with("d.db") && !e.path().to_string_lossy().contains("d.db-"))
         .map(|e| {
-            let bytes = e.file_type().is_file().then(|| std::fs::read(e.path()).expect("read"));
+            let bytes = e
+                .file_type()
+                .is_file()
+                .then(|| std::fs::read(e.path()).expect("read"));
             (e.path().to_path_buf(), bytes)
         })
         .collect()
@@ -64,6 +67,10 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
 /// What a user's own config of that kind looks like: odd layout, no trailing newline.
 fn seed_for(path: &Path) -> Option<&'static str> {
     let name = path.file_name()?.to_str()?;
+    // Plugin directories are ours: install fills them and uninstall removes them whole.
+    if path.components().any(|c| c.as_os_str() == "plugins") {
+        return None;
+    }
     match path.extension()?.to_str()? {
         "json" => Some("{\"user\":{\"keep\":true},   \"zz\":1}"),
         "toml" => Some("# mine\nuser = 1"),
@@ -115,7 +122,9 @@ fn plan_names_each_file_it_would_change() {
         }
         let text = said(&run(home.path(), &["init", flag, "--plan"]));
         assert!(
-            seeded.iter().any(|p| text.contains(&p.display().to_string())),
+            seeded
+                .iter()
+                .any(|p| text.contains(&p.display().to_string())),
             "{flag} --plan names none of {seeded:?}: {text}"
         );
     }
@@ -140,7 +149,10 @@ fn install_then_reset_restores_every_hosts_own_bytes() {
     let mut proved = 0;
     for flag in HOSTS {
         let (home, seeded) = seeded_home(flag);
-        let before: Vec<_> = seeded.iter().map(|p| std::fs::read(p).expect("read")).collect();
+        let before: Vec<_> = seeded
+            .iter()
+            .map(|p| std::fs::read(p).expect("read"))
+            .collect();
         let installed = run(home.path(), &["init", flag]);
         let changed = seeded
             .iter()
@@ -150,8 +162,10 @@ fn install_then_reset_restores_every_hosts_own_bytes() {
         let reset = run(home.path(), &["reset", flag]);
         assert!(reset.status.success(), "{flag}: {}", said(&reset));
         for (path, bytes) in seeded.iter().zip(&before) {
+            let now = std::fs::read(path)
+                .unwrap_or_else(|e| panic!("{flag}: {} is gone after reset: {e}", path.display()));
             assert_eq!(
-                std::fs::read(path).expect("read"),
+                now,
                 *bytes,
                 "{flag}: {} is not the user's bytes after reset. install said: {}",
                 path.display(),
