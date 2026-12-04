@@ -5,7 +5,7 @@
 use crate::agents::AgentIntegration;
 use colored::*;
 use serde_json::json;
-use std::fs;
+use super::fs;
 use std::path::PathBuf;
 
 /// Where a host's config lives.

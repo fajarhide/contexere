@@ -373,6 +373,7 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
     }
 
     if is_uninstall {
+        let restorable = crate::agents::restorable_files(&crate::agents::ClaudeIntegration);
         let (path, mut val) = crate::agents::claude::initialize_settings()?;
 
         crate::agents::claude::remove_omni_hooks(&mut val);
@@ -388,6 +389,7 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
 
         let new_content = serde_json::to_string_pretty(&val)?;
         crate::agents::write_config(&path, new_content)?;
+        crate::agents::restore_files(&restorable);
         println!("✓ Contexere hooks and MCP server uninstalled from Claude");
         return Ok(());
     }
@@ -470,6 +472,124 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Containers whose every value is a secret to a reader of a diff: an MCP server's
+/// `env`, its HTTP `headers`, Hermes' `environment`.
+const SECRET_CONTAINERS: [&str; 3] = ["env", "headers", "environment"];
+
+fn is_secret_container(key: &str) -> bool {
+    SECRET_CONTAINERS.iter().any(|c| key.eq_ignore_ascii_case(c))
+}
+
+/// A key named like a credential, whatever shape its value has.
+fn is_secret_key(key: &str) -> bool {
+    static NAMED: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    NAMED
+        .get_or_init(|| {
+            regex::Regex::new(
+                r"(?i)token|secret|passw|api[_-]?key|auth|credential|bearer|private[_-]?key|_key$",
+            )
+            .expect("static pattern")
+        })
+        .is_match(key)
+}
+
+const MASK: &str = "***";
+
+/// A config's text with every secret-shaped value hidden and its key names kept:
+/// all values under `env`, `headers` and `environment`, and any value whose key
+/// reads as a credential. `scrub` only knows shapes, and a shapeless token passes
+/// it. JSON is masked as data; other formats (TOML, YAML) line by line.
+fn mask_secrets(text: &str) -> String {
+    match serde_json::from_str::<Value>(text) {
+        Ok(mut value) => {
+            mask_json(&mut value, false);
+            serde_json::to_string_pretty(&value).unwrap_or_else(|_| text.to_string())
+        }
+        Err(_) => mask_lines(text),
+    }
+}
+
+fn mask_json(value: &mut Value, all: bool) {
+    let hide = |v: &mut Value| {
+        if !v.is_object() && !v.is_array() {
+            *v = Value::String(MASK.into());
+        }
+    };
+    match value {
+        Value::Object(map) => {
+            for (key, child) in map.iter_mut() {
+                let all = all || is_secret_container(key);
+                if all || is_secret_key(key) {
+                    hide(child);
+                }
+                mask_json(child, all);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                if all {
+                    hide(item);
+                }
+                mask_json(item, all);
+            }
+        }
+        _ => {}
+    }
+}
+
+// shortcut: line-based, so a multi-line YAML/TOML value or an unusual layout can
+// escape it; the diff still goes through `scrub`. Upgrade to a real TOML/YAML parse
+// if a host writes such shapes.
+fn mask_lines(text: &str) -> String {
+    use regex::Regex;
+    use std::sync::OnceLock;
+    static PATTERNS: OnceLock<[Regex; 4]> = OnceLock::new();
+    let [kv, header, opener, inline] = PATTERNS.get_or_init(|| {
+        [
+            r#"^(\s*(?:-\s+)?["']?([A-Za-z0-9_.\-]+)["']?\s*[:=]\s*)(\S.*?)(,?)\s*$"#,
+            r"^\s*\[+([^\]]+)\]+\s*$",
+            r#"^(\s*)["']?(?i:env|headers|environment)["']?\s*[:=]\s*\{?\s*$"#,
+            r#"(?i:(?:env|headers|environment)["']?\s*[:=]\s*\{)(.*)\}"#,
+        ]
+        .map(|p| Regex::new(p).expect("static pattern"))
+    });
+    let pair = Regex::new(r#"([A-Za-z0-9_.\-"']+\s*[:=]\s*)("[^"]*"|'[^']*'|[^,}\s]+)"#)
+        .expect("static pattern");
+    let indent = |line: &str| line.len() - line.trim_start().len();
+    let (mut toml_env, mut block): (bool, Option<usize>) = (false, None);
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(c) = header.captures(line) {
+            let last = c[1].rsplit('.').next().unwrap_or("").trim_matches(['"', '\'', ' ']);
+            toml_env = is_secret_container(last);
+            block = None;
+            out.push(line.to_string());
+            continue;
+        }
+        if block.is_some_and(|b| !line.trim().is_empty() && indent(line) <= b) {
+            block = None;
+        }
+        let hide_all = toml_env || block.is_some();
+        if let Some(c) = kv.captures(line) {
+            let value = &c[3];
+            let structural = value.starts_with('{') || value.starts_with('[');
+            if (hide_all || is_secret_key(&c[2])) && !structural {
+                out.push(format!("{}\"{MASK}\"{}", &c[1], &c[4]));
+                continue;
+            }
+        }
+        if let Some(c) = opener.captures(line) {
+            block = Some(c[1].len());
+        } else if let Some(c) = inline.captures(line) {
+            let masked = pair.replace_all(&c[1], format!("${{1}}\"{MASK}\""));
+            out.push(line.replacen(&c[1], &masked, 1));
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    out.join("\n") + if text.ends_with('\n') { "\n" } else { "" }
+}
+
 /// What `--plan` prints for one host: each file with a diff of what install would
 /// write, and the actions that are not file writes. The diff goes through `scrub`,
 /// because a config can hold an API key or an MCP env value.
@@ -485,7 +605,8 @@ fn plan_text(files: &[(std::path::PathBuf, Option<String>, String)], notes: &[St
         if old.is_some() {
             out.push_str("    backup: the first copy is kept beside it as <file>.bak\n");
         }
-        let diff = crate::agents::line_diff(old.as_deref().unwrap_or(""), new);
+        let old = mask_secrets(old.as_deref().unwrap_or(""));
+        let diff = crate::agents::line_diff(&old, &mask_secrets(new));
         for line in crate::distillers::system_ops::scrub(&diff).lines() {
             out.push_str(&format!("    {line}\n"));
         }
@@ -656,5 +777,41 @@ mod tests {
             }
         }
         out
+    }
+
+    /// A value `scrub` cannot recognise is hidden by where it sits or what its key
+    /// is called, in JSON, TOML and YAML, and the key names stay.
+    #[test]
+    fn shapeless_secrets_are_masked_in_every_format() {
+        let shapeless = "Qm9ndXNWYWx1ZTAxMjM0";
+        let json = format!(
+            r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}},"headers":{{"H":"{shapeless}"}}}}}},"channels":{{"slack":{{"token":"{shapeless}"}}}},"keep":"visible"}}"#
+        );
+        let toml = format!(
+            "[mcp_servers.x.env]\nFOO = \"{shapeless}\"\n[other]\nkeep = \"visible\"\ntoken = \"{shapeless}\"\n"
+        );
+        let yaml = format!(
+            "mcp:\n  env:\n    FOO: {shapeless}\n  keep: visible\nx: {{headers: {{H: {shapeless}}}}}\n"
+        );
+        for (name, text) in [("json", json), ("toml", toml), ("yaml", yaml)] {
+            let masked = mask_secrets(&text);
+            assert!(!masked.contains(shapeless), "{name}: {masked}");
+            assert!(masked.contains("***"), "{name}: {masked}");
+        }
+        let kept = mask_secrets(&format!("[mcp_servers.x.env]\nFOO = \"{shapeless}\"\n"));
+        assert!(kept.contains("FOO"), "key names stay: {kept}");
+        assert!(mask_secrets("[a]\nkeep = \"visible\"\n").contains("visible"));
+    }
+
+    /// The plan text hides an env value of any shape (#1100 review).
+    #[test]
+    fn plan_text_hides_a_shapeless_env_value() {
+        let shapeless = "Qm9ndXNWYWx1ZTAxMjM0";
+        let old = format!(r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}}}}}}}}"#);
+        let new = format!(r#"{{"mcpServers":{{"x":{{"env":{{"A":"{shapeless}"}}}},"contexere":{{}}}}}}"#);
+        let files = vec![(std::path::PathBuf::from("/h/c.json"), Some(old), new)];
+        let text = plan_text(&files, &[]);
+        assert!(!text.contains(shapeless), "{text}");
+        assert!(text.contains("contexere"), "{text}");
     }
 }

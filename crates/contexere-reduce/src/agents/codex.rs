@@ -1,7 +1,7 @@
 use crate::agents::AgentIntegration;
 use colored::*;
 use serde_json::{Value, json};
-use std::fs;
+use super::fs;
 use std::path::PathBuf;
 
 pub struct CodexIntegration;

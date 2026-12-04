@@ -94,7 +94,8 @@ check "help shows init" "$HELP_OUT" "init"
 
 # `init --plan` names the file it would change and writes nothing (#1100).
 PLAN_HOME="$(mktemp -d)"
-PLAN_OUT=$(HOME="$PLAN_HOME" CLAUDE_CONFIG_DIR="" "$OMNI" init --claude --plan 2>&1) || true
+PLAN_OUT=$(HOME="$PLAN_HOME" CLAUDE_CONFIG_DIR="" "$OMNI" init --claude --plan 2>&1) && PLAN_EXIT=0 || PLAN_EXIT=$?
+check_exit "init --plan exits cleanly" "$PLAN_EXIT" "0"
 check "init --plan names the file" "$PLAN_OUT" "settings.json"
 TOTAL=$((TOTAL + 1))
 if [ -z "$(find "$PLAN_HOME" -mindepth 1)" ]; then

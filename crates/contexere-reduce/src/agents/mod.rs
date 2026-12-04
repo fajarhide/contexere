@@ -130,7 +130,7 @@ pub(crate) const SERVER_KEY: &str = "contexere";
 /// parse is an error, because the caller writes back what it gets and everything
 /// in that file, comments allowed by Zed and VS Code included, would go (#972).
 pub(crate) fn read_json_config(path: &std::path::Path) -> anyhow::Result<serde_json::Value> {
-    let content = match std::fs::read_to_string(path) {
+    let content = match fs::read_to_string(path) {
         Ok(content) => content,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e.into()),
@@ -207,6 +207,8 @@ pub(crate) fn write_config(
 struct Plan {
     files: Vec<(std::path::PathBuf, Option<String>, String)>,
     notes: Vec<String>,
+    /// Text a path reads back as, standing in for the disk (`restorable_files`).
+    overrides: Vec<(std::path::PathBuf, String)>,
 }
 
 thread_local! {
@@ -217,7 +219,115 @@ thread_local! {
 /// Starts planning on this thread: `write_config`, `create_dir_all`,
 /// `remove_dir_all` and `plan_note` record instead of touching the disk.
 pub(crate) fn plan_begin() {
-    PLAN.with(|p| *p.borrow_mut() = Some(Plan::default()));
+    plan_begin_with(Vec::new());
+}
+
+fn plan_begin_with(overrides: Vec<(std::path::PathBuf, String)>) {
+    PLAN.with(|p| {
+        *p.borrow_mut() = Some(Plan {
+            overrides,
+            ..Plan::default()
+        })
+    });
+}
+
+/// What a read of `path` sees while planning: an earlier planned write, so an
+/// install that writes a file twice builds on its own first edit as the real one
+/// does, else an override. `None` outside a plan or for an untouched path.
+fn planned_text(path: &std::path::Path) -> Option<String> {
+    let path = resolve_links(path).ok()?;
+    PLAN.with(|p| {
+        let p = p.borrow();
+        let plan = p.as_ref()?;
+        plan.files
+            .iter()
+            .find(|(known, _, _)| *known == path)
+            .map(|(_, _, new)| new.clone())
+            .or_else(|| {
+                plan.overrides
+                    .iter()
+                    .find(|(known, _)| *known == path)
+                    .map(|(_, text)| text.clone())
+            })
+    })
+}
+
+/// `std::fs` for the agent installers: reads see planned writes (`planned_text`).
+pub(crate) mod fs {
+    pub use std::fs::*;
+
+    pub fn read_to_string(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+        match super::planned_text(path.as_ref()) {
+            Some(text) => Ok(text),
+            None => std::fs::read_to_string(path),
+        }
+    }
+}
+
+/// Files whose `.bak` is still the user's own: the install of that backup gives
+/// exactly the bytes on disk now, so nothing was edited since. Pairs of (file, backup).
+/// Computed by planning the host's install twice, the second time with each backup
+/// standing in for its file.
+pub(crate) fn restorable_files(
+    agent: &dyn AgentIntegration,
+) -> Vec<(std::path::PathBuf, std::path::PathBuf)> {
+    let Ok(exe) = std::env::current_exe() else {
+        return Vec::new();
+    };
+    let exe = exe.to_string_lossy().to_string();
+    let run = |overrides| {
+        plan_begin_with(overrides);
+        let (outcome, _) = output::capture(|| agent.install(&exe));
+        let (files, _) = plan_end();
+        outcome.ok().map(|()| files)
+    };
+    let backup_of = |path: &std::path::Path| {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(".bak");
+        std::path::PathBuf::from(name)
+    };
+    let Some(now) = run(Vec::new()) else {
+        return Vec::new();
+    };
+    let candidates: Vec<_> = now
+        .into_iter()
+        .filter_map(|(path, _, _)| {
+            let bak = std::fs::read_to_string(backup_of(&path)).ok()?;
+            Some((path, bak))
+        })
+        .collect();
+    let Some(again) = run(candidates.clone()) else {
+        return Vec::new();
+    };
+    again
+        .into_iter()
+        .filter(|(path, _, new)| {
+            candidates.iter().any(|(p, _)| p == path)
+                && std::fs::read_to_string(path).is_ok_and(|disk| disk == *new)
+        })
+        .map(|(path, _, _)| {
+            let bak = backup_of(&path);
+            (path, bak)
+        })
+        .collect()
+}
+
+/// Puts each backup back over its file, verbatim, and removes the backup.
+pub(crate) fn restore_files(files: &[(std::path::PathBuf, std::path::PathBuf)]) {
+    for (path, bak) in files {
+        let _ = std::fs::rename(bak, path);
+    }
+}
+
+/// `uninstall`, then the user's original bytes back wherever they never touched
+/// the file after our install (#1100).
+pub(crate) fn uninstall_restoring(agent: &dyn AgentIntegration) -> anyhow::Result<()> {
+    let restorable = restorable_files(agent);
+    let outcome = agent.uninstall();
+    if outcome.is_ok() {
+        restore_files(&restorable);
+    }
+    outcome
 }
 
 /// Ends planning; per file its old text (`None` when new), new text, and the notes.
