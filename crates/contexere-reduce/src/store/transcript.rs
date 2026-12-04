@@ -116,6 +116,8 @@ impl Transcript {
     pub fn save(&self) -> Result<()> {
         let dir = transcripts_dir();
         fs::create_dir_all(&dir).context("Failed to create transcripts directory")?;
+        // Owner only, before any content lands (#1214).
+        let _ = crate::paths::restrict_to_owner(&dir);
 
         let path = dir.join(format!("{}.json", self.session_id));
         let tmp_path = dir.join(format!("{}.json.tmp", self.session_id));
@@ -123,6 +125,7 @@ impl Transcript {
         let json = serde_json::to_string_pretty(self).context("Failed to serialize transcript")?;
 
         fs::write(&tmp_path, &json).context("Failed to write transcript tmp file")?;
+        let _ = crate::paths::restrict_to_owner(&tmp_path);
         fs::rename(&tmp_path, &path).context("Failed to rename transcript file")?;
 
         Ok(())
@@ -384,6 +387,20 @@ mod tests {
         assert_eq!(entry.kind, EntryKind::HookInput);
         assert!(entry.payload.contains("[PostToolUse]"));
         assert!(entry.payload.contains("truncated"));
+    }
+
+    /// The transcript dir and file are owner only (#1214).
+    #[cfg(unix)]
+    #[test]
+    fn saved_transcript_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = setup_test_dir();
+        let mut t = Transcript::new("perm_1", "/project");
+        t.append_entry(TranscriptEntry::new_input("x", None))
+            .unwrap();
+        let mode = |p: &std::path::Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(dir.path()), 0o700);
+        assert_eq!(mode(&dir.path().join("perm_1.json")), 0o600);
     }
 
     #[test]

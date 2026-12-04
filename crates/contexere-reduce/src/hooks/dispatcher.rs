@@ -80,7 +80,9 @@ pub fn process_payload(
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|_| ".".to_string());
         let mut transcript = Transcript::load_or_new(&guard.session_id, &cwd);
-        let entry = TranscriptEntry::new_hook(event_name, input_str);
+        // Hidden before it is kept, as the pipe path does (#1214).
+        let scrubbed = crate::distillers::system_ops::scrub(input_str);
+        let entry = TranscriptEntry::new_hook(event_name, &scrubbed);
         let _ = transcript.append_entry(entry);
     }
 
@@ -159,6 +161,31 @@ mod tests {
             Arc::new(Store::open_path(&db_path).expect("must succeed")),
             dir,
         )
+    }
+
+    /// The kept transcript never holds the key the hook hides (#1214).
+    #[test]
+    fn transcript_holds_no_credential() {
+        let (store, _dir) = get_store();
+        let tdir = tempdir().expect("tempdir");
+        crate::store::transcript::MOCK_TRANSCRIPT_DIR
+            .with(|d| *d.borrow_mut() = Some(tdir.path().to_path_buf()));
+        let session = Arc::new(Mutex::new(SessionState::new()));
+        let key = ["AK", "IA", "IOSFODNN7", "EXAMPLE"].concat();
+        let input = json!({
+            "hook_event_name": "PostToolUseFailure",
+            "tool_name": "Bash",
+            "tool_input": { "command": format!("deploy --key {key}") },
+            "tool_response": { "stderr": "denied" }
+        });
+        process_payload(&input.to_string(), store, session);
+        let mut saw_file = false;
+        for f in std::fs::read_dir(tdir.path()).expect("dir").flatten() {
+            saw_file = true;
+            let body = std::fs::read_to_string(f.path()).expect("read");
+            assert!(!body.contains(&key), "key stored in the transcript");
+        }
+        assert!(saw_file, "no transcript written");
     }
 
     #[test]
