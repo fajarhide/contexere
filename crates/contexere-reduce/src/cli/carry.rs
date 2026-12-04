@@ -46,28 +46,17 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The servers in one host's config file. An absent file, or one without `key`,
-/// gives no rows; a file that does not parse gives one error row.
-pub fn rows_for(host: &str, path: &Path, key: &str) -> Vec<ServerRow> {
-    let error = |what: &str| {
-        vec![ServerRow {
-            host: host.to_string(),
-            server: String::new(),
-            transport: "error",
-            target: format!("{} {what}", path.display()),
-            env: Vec::new(),
-        }]
-    };
+/// The parsed config file. `Ok(None)` when it is absent or empty; `Err` carries a
+/// reason that never quotes the file, since a parse error can echo a key.
+fn read_config(path: &Path) -> Result<Option<serde_json::Value>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(e) => return error(&format!("could not be read ({})", e.kind())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("could not be read ({})", e.kind())),
     };
     if text.trim().is_empty() {
-        return Vec::new();
+        return Ok(None);
     }
-    // The parser's own message is left out: a TOML error quotes the offending line,
-    // which may be the one holding a key.
     let parsed = if path.extension().is_some_and(|e| e == "toml") {
         toml::from_str::<toml::Value>(&text)
             .ok()
@@ -77,27 +66,54 @@ pub fn rows_for(host: &str, path: &Path, key: &str) -> Vec<ServerRow> {
             .or_else(|_| serde_json::from_str(&crate::agents::plain_json(&text)))
             .ok()
     };
-    let Some(config) = parsed else {
-        return error("does not parse");
+    parsed.map(Some).ok_or_else(|| "does not parse".to_string())
+}
+
+/// Every server under `key` except Contexere's own, as written in the file. `Err`
+/// is a safe reason the file could not be used.
+pub fn servers(path: &Path, key: &str) -> Result<Vec<(String, serde_json::Value)>, String> {
+    let Some(config) = read_config(path)? else {
+        return Ok(Vec::new());
     };
-    let Some(servers) = config.get(key).and_then(|s| s.as_object()) else {
-        return Vec::new();
-    };
-    servers
-        .iter()
-        .filter(|(name, server)| !is_ours(name, server))
+    Ok(config
+        .get(key)
+        .and_then(|s| s.as_object())
+        .map(|m| {
+            m.iter()
+                .filter(|(name, server)| !is_ours(name, server))
+                .map(|(n, s)| (n.clone(), s.clone()))
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// The servers in one host's config file. An absent file, or one without `key`,
+/// gives no rows; a file that does not parse gives one error row.
+pub fn rows_for(host: &str, path: &Path, key: &str) -> Vec<ServerRow> {
+    if let Err(what) = read_config(path) {
+        return vec![ServerRow {
+            host: host.to_string(),
+            server: String::new(),
+            transport: "error",
+            target: format!("{} {what}", path.display()),
+            env: Vec::new(),
+        }];
+    }
+    servers(path, key)
+        .unwrap_or_default()
+        .into_iter()
         .map(|(name, server)| {
-            let (transport, target) = match (url_of(server), command_of(server)) {
+            let (transport, target) = match (url_of(&server), command_of(&server)) {
                 (Some(url), _) => ("http", bare_url(url)),
                 (None, Some(cmd)) => ("stdio", cmd.to_string()),
                 (None, None) => ("unknown", String::new()),
             };
             ServerRow {
                 host: host.to_string(),
-                server: name.clone(),
+                server: name,
                 transport,
                 target,
-                env: env_names(server),
+                env: env_names(&server),
             }
         })
         .collect()
@@ -109,12 +125,12 @@ fn is_ours(name: &str, server: &serde_json::Value) -> bool {
 }
 
 /// `command` as a string, or Zed's `{"path": ...}` form.
-fn command_of(server: &serde_json::Value) -> Option<&str> {
+pub(super) fn command_of(server: &serde_json::Value) -> Option<&str> {
     let command = server.get("command")?;
     command.as_str().or_else(|| command.get("path")?.as_str())
 }
 
-fn url_of(server: &serde_json::Value) -> Option<&str> {
+pub(super) fn url_of(server: &serde_json::Value) -> Option<&str> {
     ["url", "httpUrl", "serverUrl"]
         .iter()
         .find_map(|k| server.get(*k)?.as_str())

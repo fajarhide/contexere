@@ -4,6 +4,8 @@ pub mod context;
 pub mod dashboard;
 pub mod diff;
 pub mod doctor;
+pub mod doctor_masking;
+pub mod doctor_mcp;
 pub mod engram;
 pub mod exec;
 pub mod goal;
