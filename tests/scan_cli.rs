@@ -22,9 +22,13 @@ fn fake(prefix: &str, len: usize, seed: u64) -> String {
 }
 
 fn scan(home: &Path, args: &[&str]) -> Output {
+    // A cwd under the temp home, so the default `.env` walk never leaves it.
+    let cwd = home.join("cwd");
+    std::fs::create_dir_all(&cwd).unwrap();
     Command::new(env!("CARGO_BIN_EXE_contexere"))
         .arg("scan")
         .args(args)
+        .current_dir(cwd)
         .env("HOME", home)
         .env("CONTEXERE_HOME", home.join(".contexere"))
         .env("CONTEXERE_DB_PATH", home.join("c.db"))
@@ -33,10 +37,28 @@ fn scan(home: &Path, args: &[&str]) -> Output {
         .expect("scan should run")
 }
 
-/// A Claude transcript where one key came back from `cat .env` and one was pasted.
-fn fixture(home: &Path) -> [String; 2] {
+/// Transcripts for Claude and Codex plus a `.env` root. Returns every fake value to look for.
+fn fixture(home: &Path) -> Vec<String> {
     let gh = fake("ghp_", 36, 1);
     let st = fake("sk_live_", 24, 2);
+    let in_cmd = fake("ghp_", 36, 3);
+    let shapeless = fake("", 20, 4);
+    let codex_key = fake("ghp_", 36, 6);
+    let pem: Vec<String> = (10..13).map(|n| fake("", 64, n)).collect();
+    let pem_text = format!(
+        "-----BEGIN RSA PRIVATE KEY-----\n{}\n-----END RSA PRIVATE KEY-----",
+        pem.join("\n")
+    );
+    let proj = home.join("proj");
+    std::fs::create_dir_all(&proj).unwrap();
+    std::fs::write(proj.join(".env"), format!("SOME_KEY={shapeless}\n")).unwrap();
+    std::fs::create_dir_all(home.join(".contexere")).unwrap();
+    std::fs::write(
+        home.join(".contexere/config.toml"),
+        format!("[scan]\nknown_sources = [\"{}\"]\n", proj.display()),
+    )
+    .unwrap();
+
     let dir = home.join(".claude/projects/p");
     std::fs::create_dir_all(&dir).unwrap();
     let lines = [
@@ -46,10 +68,25 @@ fn fixture(home: &Path) -> [String; 2] {
             {"type":"tool_result","tool_use_id":"t1","content":format!("GITHUB_TOKEN={gh}")}]}}),
         serde_json::json!({"type":"user","timestamp":"2026-10-12T09:00:00Z","message":{"content":
             format!("here is my key {st}")}}),
+        serde_json::json!({"type":"assistant","timestamp":"2026-11-30T10:00:00Z","message":{"content":[
+            {"type":"tool_use","id":"t2","name":"Bash","input":{"command":format!("curl -H 'Authorization: Bearer {in_cmd}' h")}}]}}),
+        serde_json::json!({"type":"user","timestamp":"2026-11-30T10:00:01Z","message":{"content":[
+            {"type":"tool_result","tool_use_id":"t2","content":format!("SOME_KEY={shapeless}")}]}}),
+        serde_json::json!({"type":"user","timestamp":"2026-11-30T10:00:02Z","message":{"content":[
+            {"type":"tool_result","tool_use_id":"t2","content":pem_text}]}}),
     ];
     let body: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
     std::fs::write(dir.join("s.jsonl"), body.join("\n")).unwrap();
-    [gh, st]
+
+    let cdir = home.join(".codex/sessions/2026/12/01");
+    std::fs::create_dir_all(&cdir).unwrap();
+    let cline = serde_json::json!({"timestamp":"2026-12-01T10:00:00Z",
+        "payload":{"output":format!("export K={codex_key}")}});
+    std::fs::write(cdir.join("rollout.jsonl"), cline.to_string()).unwrap();
+
+    let mut values = vec![gh, st, in_cmd, shapeless, codex_key];
+    values.extend(pem);
+    values
 }
 
 fn text(b: &[u8]) -> String {
@@ -77,6 +114,12 @@ fn never_prints_a_value() {
     let report = home.path().join("r.md");
     let out = scan(home.path(), &["--report", report.to_str().unwrap()]);
     let json = scan(home.path(), &["--json"]);
+    // The fixture must really be found, or the absence checks below prove nothing.
+    assert_eq!(out.status.code(), Some(1));
+    let so = text(&out.stdout);
+    for needle in ["github", "private key", "known", "Codex 1"] {
+        assert!(so.contains(needle), "{needle} missing from the report");
+    }
     let mut seen = vec![
         text(&out.stdout),
         text(&out.stderr),
@@ -91,10 +134,10 @@ fn never_prints_a_value() {
     for v in &values {
         for s in &seen {
             assert!(!s.contains(v.as_str()), "a whole value reached the output");
-            for w in v.as_bytes().windows(12) {
+            for w in v.as_bytes().windows(8) {
                 assert!(
                     !s.contains(std::str::from_utf8(w).unwrap()),
-                    "a 12-char slice of a value reached the output"
+                    "an 8-char slice of a value reached the output"
                 );
             }
         }
@@ -177,4 +220,60 @@ fn writes_the_report_to_the_given_path() {
     let report = home.path().join("sub/r.md");
     scan(home.path(), &["--report", report.to_str().unwrap()]);
     assert!(report.exists());
+}
+
+#[test]
+fn json_names_the_report_path_or_null() {
+    let home = tempfile::tempdir().unwrap();
+    fixture(home.path());
+    let report = home.path().join("r.md");
+    let out = scan(
+        home.path(),
+        &["--json", "--report", report.to_str().unwrap()],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["report"], report.to_str().unwrap());
+
+    // A report path under a regular file cannot be written.
+    let blocked = home.path().join("r.md/x.md");
+    let out = scan(
+        home.path(),
+        &["--json", "--report", blocked.to_str().unwrap()],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(v["report"].is_null());
+    assert!(text(&out.stderr).contains("could not write the report"));
+}
+
+#[test]
+fn unreadable_session_path_exits_2() {
+    let home = tempfile::tempdir().unwrap();
+    let missing = home.path().join("nope.jsonl");
+    for p in [missing.as_path(), home.path()] {
+        let out = scan(home.path(), &["--session", p.to_str().unwrap()]);
+        assert_eq!(out.status.code(), Some(2), "{}", p.display());
+        assert!(
+            text(&out.stderr).contains("--session"),
+            "{}",
+            text(&out.stderr)
+        );
+    }
+}
+
+#[test]
+fn malformed_scan_config_exits_2() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join(".contexere")).unwrap();
+    std::fs::write(
+        home.path().join(".contexere/config.toml"),
+        "[scan]\nignore = 5\n",
+    )
+    .unwrap();
+    let out = scan(home.path(), &[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        text(&out.stderr).contains("[scan]"),
+        "{}",
+        text(&out.stderr)
+    );
 }
