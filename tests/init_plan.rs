@@ -82,7 +82,11 @@ fn seed_for(path: &Path) -> Option<&'static str> {
 /// Found by installing once into a scratch home.
 fn seeded_home(flag: &str) -> (tempfile::TempDir, Vec<PathBuf>) {
     let scratch = tempfile::tempdir().expect("tempdir");
-    run(scratch.path(), &["init", flag]);
+    // Pi's real install runs `pi install` against the network when `pi` is on PATH.
+    // Only --plan, which records instead of running, may touch it here.
+    if flag != "--pi" {
+        run(scratch.path(), &["init", flag]);
+    }
     let home = tempfile::tempdir().expect("tempdir");
     let mut seeded = Vec::new();
     for path in tree(scratch.path()).into_keys() {
