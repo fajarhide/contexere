@@ -1,5 +1,7 @@
 //! Reads Claude Code, Codex and Gemini transcripts into events: text plus the route it travelled.
 
+use super::detect;
+use super::known::Known;
 use chrono::NaiveDate;
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -39,13 +41,14 @@ pub enum Route {
 }
 
 impl Route {
-    pub fn describe(&self) -> String {
+    /// The command is masked before it is cut, so no key value reaches a report.
+    pub fn describe(&self, known: &Known) -> String {
         match self {
             Route::ToolOutput {
                 tool,
                 command: Some(c),
             } => {
-                format!("tool output ({tool}: {})", cut(c, 40))
+                format!("tool output ({tool}: {})", cut(&mask(c, known), 40))
             }
             Route::ToolOutput {
                 tool,
@@ -56,6 +59,22 @@ impl Route {
             Route::Assistant => "the agent wrote it".into(),
         }
     }
+}
+
+fn mask(text: &str, known: &Known) -> String {
+    let mut hits = detect::find(text, known);
+    hits.sort_by_key(|h| h.start);
+    let (mut out, mut at) = (String::new(), 0);
+    for h in hits {
+        if h.start < at {
+            continue;
+        }
+        out.push_str(text.get(at..h.start).unwrap_or_default());
+        out.push_str(&format!("[{}]", h.kind));
+        at = h.end;
+    }
+    out.push_str(text.get(at..).unwrap_or_default());
+    out
 }
 
 /// Cuts on a character boundary, never inside a UTF-8 sequence.
@@ -329,7 +348,10 @@ mod tests {
                 command: Some("cat .env".into())
             }
         );
-        assert_eq!(out.route.describe(), "tool output (Bash: cat .env)");
+        assert_eq!(
+            out.route.describe(&Known::empty()),
+            "tool output (Bash: cat .env)"
+        );
         assert_eq!(out.day, NaiveDate::from_ymd_opt(2026, 12, 1));
     }
 
@@ -428,8 +450,28 @@ mod tests {
             command: Some("é".repeat(60)),
         };
         assert_eq!(
-            r.describe(),
+            r.describe(&Known::empty()),
             format!("tool output (Bash: {})", "é".repeat(40))
+        );
+    }
+
+    #[test]
+    fn describe_masks_a_key_in_the_command() {
+        // Built at runtime so no key-shaped literal sits in the source.
+        let chars = b"aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bC4eF6hJ8";
+        let fake: String = chars.iter().cycle().take(36).map(|&c| c as char).collect();
+        let value = format!("ghp_{fake}");
+        let r = Route::ToolOutput {
+            tool: "Bash".into(),
+            command: Some(format!("curl -u x:{value} h")),
+        };
+        let d = r.describe(&Known::empty());
+        assert!(d.contains("[github]"), "{d}");
+        assert!(
+            !value
+                .as_bytes()
+                .windows(12)
+                .any(|w| d.contains(std::str::from_utf8(w).unwrap()))
         );
     }
 
