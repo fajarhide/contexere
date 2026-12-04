@@ -8,6 +8,9 @@ pub const MAX_PARENTHESES_DEPTH: usize = 32;
 /// not a name: a 32-character hex key passed as an identifier (#1107).
 pub const MIN_SECRET_RUN: usize = 16;
 
+/// A URL password of only `x` or `*` this long is a stand-in, not a value (#1210).
+pub const MIN_PLACEHOLDER_RUN: usize = 3;
+
 /// How long `exec` waits for stderr after the command exits: a background process
 /// can hold it open long after the command is done (#1037 review).
 pub const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);

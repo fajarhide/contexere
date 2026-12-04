@@ -1,5 +1,5 @@
 use crate::distillers::Distiller;
-use crate::guard::limits::{MAX_PARENTHESES_DEPTH, MIN_SECRET_RUN};
+use crate::guard::limits::{MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_SECRET_RUN};
 use crate::pipeline::{OutputSegment, SignalTier};
 
 pub struct SystemOpsDistiller;
@@ -836,8 +836,15 @@ fn is_a_url_without_credentials(key: &str, literal: &str) -> bool {
         && url.split_once("://").is_some_and(|(scheme, rest)| {
             CONNECTION_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str())
                 && !rest.is_empty()
-                && !rest.contains(['@', '?', '#'])
+                && !rest.contains(['?', '#'])
                 && !rest.contains(char::is_whitespace)
+                // Userinfo is allowed only when its password is a stand-in (#1210).
+                && rest.split_once('@').is_none_or(|(userinfo, host)| {
+                    !host.contains('@')
+                        && userinfo
+                            .split_once(':')
+                            .is_some_and(|(_, pw)| is_placeholder_password(pw))
+                })
         })
 }
 
@@ -1406,7 +1413,7 @@ fn is_placeholder_password(pw: &str) -> bool {
     matches!(
         lower.as_str(),
         "pass" | "password" | "passwd" | "example" | "changeme" | "placeholder"
-    ) || (pw.len() >= 3 && lower.chars().all(|c| c == 'x' || c == '*'))
+    ) || (pw.len() >= MIN_PLACEHOLDER_RUN && lower.chars().all(|c| c == 'x' || c == '*'))
 }
 
 /// The structured shapes above, in one line, with how many were hidden.
