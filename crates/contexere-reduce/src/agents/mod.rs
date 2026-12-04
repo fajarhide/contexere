@@ -350,6 +350,7 @@ pub(crate) fn plan_end() -> (
 }
 
 /// `plan_end` plus the paths the install read.
+#[allow(clippy::type_complexity)]
 fn plan_finish_with_reads() -> (
     Vec<(std::path::PathBuf, Option<String>, String)>,
     Vec<std::path::PathBuf>,

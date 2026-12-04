@@ -57,7 +57,7 @@ otomatis membeli penyulingan shell.
 | `--mcp` | Pendaftaran MCP saja, tanpa hook |
 | `--status` | Laporkan apa yang saat ini terpasang, tanpa mengubah apa pun |
 | `--uninstall` | Cabut hook dan server MCP milik Contexere |
-| `--plan` | Cetak, per host, setiap berkas yang akan berubah beserta diff-nya, tanpa menulis apa pun (exit 0). Kunci di dalam diff disamarkan. Tidak bisa digabung dengan `--status` atau `--uninstall`. |
+| `--plan` | Cetak, per host, setiap berkas yang akan berubah beserta diff-nya, tanpa menulis apa pun (exit 0). Nilai di bawah `env`, `headers`, `environment`, dan nilai kunci bernama kredensial disamarkan. Tidak bisa digabung dengan `--status` atau `--uninstall`. |
 | `--help`, `-h` | Bantuan |
 
 ## Setelah menjalankannya
@@ -80,6 +80,8 @@ Sebelum `init` mengganti berkas konfigurasi host yang sudah ada, berkas itu disa
 `<berkas>.bak`. Hanya salinan pertama yang disimpan, jadi cadangan berisi aslinya dan
 bukan suntingan Contexere sebelumnya. Jalankan `--plan` dulu untuk melihat berkas mana
 yang tercakup.
+
+`contexere reset` (dan `init --uninstall` untuk Claude Code) mengembalikan cadangan apa adanya lalu menghapusnya, selama berkas itu masih persis hasil install Contexere dari cadangan tersebut. Kalau kamu mengubah berkasnya setelah install, uninstall biasa yang jalan dan cadangan tetap ada.
 
 ## Catatan
 
