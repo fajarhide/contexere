@@ -424,23 +424,15 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
                 ("claude", (false, true)) => crate::agents::claude::install_mcp_server(&exe_path),
                 _ => agent.install(&exe_path),
             };
-            if is_plan {
-                // The install's own "Installed ..." lines would claim a write that
-                // did not happen, so they are captured and dropped.
+            // A plan's install lines would claim a write that did not happen, so
+            // they are captured and dropped.
+            let (outcome, plan) = if is_plan {
                 crate::agents::plan_begin();
                 let (outcome, _) = crate::agents::output::capture(install);
-                let (files, notes) = crate::agents::plan_end();
-                match outcome {
-                    Ok(()) => print!("{}", plan_text(&files, &notes)),
-                    Err(e) => {
-                        eprintln!("  {} Failed: {}", "✗".red(), e);
-                        failed.push(agent.name());
-                    }
-                }
-                println!();
-                continue;
-            }
-            let outcome = install();
+                (outcome, Some(crate::agents::plan_end()))
+            } else {
+                (install(), None)
+            };
             let installed = outcome.is_ok();
             match outcome {
                 Err(e) => {
@@ -449,15 +441,18 @@ pub fn run_init(args: &[String]) -> anyhow::Result<()> {
                 }
                 // Say what this host's tier lets OMNI do, for every tier: installation is
                 // when the expectation forms (#684).
-                Ok(()) => println!(
-                    "  {} {}: {}",
-                    "ℹ".blue(),
-                    agent.tier().name().bold(),
-                    agent.tier().label().bright_black()
-                ),
+                Ok(()) => match &plan {
+                    Some((files, notes)) => print!("{}", plan_text(files, notes)),
+                    None => println!(
+                        "  {} {}: {}",
+                        "ℹ".blue(),
+                        agent.tier().name().bold(),
+                        agent.tier().label().bright_black()
+                    ),
+                },
             }
 
-            if installed && agent.id() == "claude" {
+            if installed && !is_plan && agent.id() == "claude" {
                 println!("\n  {} Binary: {}", "ℹ".blue(), exe_path.bright_black());
                 println!(
                     "  {} Restart Claude Code to activate.\n",
