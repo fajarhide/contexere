@@ -14,6 +14,7 @@ pub mod legacy;
 pub mod mcp;
 pub mod paths;
 pub mod pipeline;
+pub mod scan;
 pub mod session;
 pub mod store;
 pub mod util;
