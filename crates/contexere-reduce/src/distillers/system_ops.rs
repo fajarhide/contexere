@@ -1,5 +1,7 @@
 use crate::distillers::Distiller;
-use crate::guard::limits::{MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_SECRET_RUN};
+use crate::guard::limits::{
+    MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_PROSE_WORDS, MIN_SECRET_RUN,
+};
 use crate::pipeline::{OutputSegment, SignalTier};
 
 pub struct SystemOpsDistiller;
@@ -1024,12 +1026,13 @@ fn is_quoted_prose(text: &str) -> bool {
     let text = text.trim();
     let words: Vec<&str> = text.split_whitespace().collect();
     let punctuated = text.ends_with(['.', '!', '?']) || words.iter().any(|w| w.ends_with(','));
-    words.len() >= 4
+    words.len() >= MIN_PROSE_WORDS
         && punctuated
         && words.iter().all(|w| {
-            w.trim_end_matches(['.', ',', '!', '?', ';'])
-                .chars()
-                .all(|c| c.is_ascii_alphabetic() || c == '\'')
+            let word = w.trim_end_matches(['.', ',', '!', '?', ';']);
+            // A chunk of bare punctuation is not a word: `hunter , , !` is one word.
+            word.chars().any(|c| c.is_ascii_alphabetic())
+                && word.chars().all(|c| c.is_ascii_alphabetic() || c == '\'')
         })
 }
 
@@ -2424,6 +2427,45 @@ mod tests {
             format!(r#""private_key": "{pem}","#),
         ] {
             assert!(redacted(&line), "delivered, length {}", line.len());
+        }
+    }
+
+    /// Punctuation chunks are not words, so one word cannot pass as a sentence (#1209 review).
+    #[test]
+    fn redacts_a_value_padded_with_punctuation_chunks() {
+        let word = "hunter".repeat(2);
+        for line in [
+            format!(r#"PASSWORD="{word} , , !""#),
+            format!(r#""private_key": "{word} . . . .","#),
+            format!(r#"  secret_key: '{word} ! ! ! !'"#),
+        ] {
+            assert!(redacted(&line), "delivered, length {}", line.len());
+        }
+    }
+
+    /// Odd shapes neither panic nor change the verdict (#1209 review).
+    #[test]
+    fn handles_odd_quoted_values_without_panicking() {
+        let sentence = "Rotate the key then check usage again.";
+        let long = format!("{} end.", "word ".repeat(5000));
+        let cases: Vec<(String, bool)> = vec![
+            (format!(r#"api_key = "{sentence}"#), false),
+            (r#"api_key = "    ""#.to_string(), false),
+            (
+                format!("api_key = \"Rotate\tthe\tkey\tthen\tcheck.\""),
+                false,
+            ),
+            (
+                format!("api_key = \"Rotate\u{3000}the\u{3000}key\u{3000}then\u{3000}check.\""),
+                false,
+            ),
+            (format!(r#"api_key = "{long}""#), false),
+            (r#"api_key = """#.to_string(), false),
+            (r#""private_key": "","#.to_string(), false),
+            (format!(r#""private_key": "{}","#, "Zq7".repeat(9)), true),
+        ];
+        for (line, hidden) in cases {
+            assert_eq!(redacted(&line), hidden, "length {}", line.len());
         }
     }
 
