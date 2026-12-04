@@ -779,12 +779,14 @@ pub fn process_payload(
     if let Some(ref lock) = session
         && let Ok(mut state) = lock.lock()
     {
+        // Kept in the session row and the transcript snapshot, so hidden first (#1214).
+        use crate::distillers::system_ops::scrub;
         if !command.is_empty() {
-            state.add_command(&command);
+            state.add_command(&scrub(&command));
         }
         for seg in &check_segments {
             if seg.tier == crate::pipeline::SignalTier::Critical {
-                state.add_error(&seg.content);
+                state.add_error(&scrub(&seg.content));
             }
         }
     }
@@ -1209,6 +1211,38 @@ fn strip_html_simple(html: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The session state, its saved row and the transcript snapshot hold no key (#1214).
+    #[test]
+    fn session_state_holds_no_credential() {
+        let key = ["AK", "IA", "IOSFODNN7", "EXAMPLE"].concat();
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Arc::new(Store::open_path(&dir.path().join("omni.db")).expect("store"));
+        let state = SessionState::new();
+        store.upsert_session(&state);
+        let session = Arc::new(Mutex::new(state));
+        let payload = serde_json::json!({
+            "tool_name": "Bash",
+            "tool_input": {"command": format!("deploy --key {key}")},
+            "tool_response": {"stdout": format!("ERROR: auth failed for {key}\n"), "stderr": ""}
+        })
+        .to_string();
+        let _ = process_payload(&payload, Some(store.clone()), Some(session.clone()));
+        let state = session.lock().unwrap_or_else(|p| p.into_inner());
+        assert!(
+            !state.last_commands.is_empty(),
+            "command not recorded at all"
+        );
+        let kept = format!("{:?} {:?}", state.active_errors, state.last_commands);
+        assert!(!kept.contains(&key), "key kept in session state");
+        store.upsert_session(&state);
+        let rows = store.list_recent_sessions(10).expect("rows");
+        assert!(!rows.is_empty(), "no saved row");
+        assert!(
+            !format!("{rows:?}").contains(&key),
+            "key kept in the saved row"
+        );
+    }
+
     /// `contexere retrieve` output is never distilled into another marker (#456).
     #[test]
     fn never_distils_the_command_that_undoes_distillation() {
