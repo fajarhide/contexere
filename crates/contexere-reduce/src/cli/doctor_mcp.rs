@@ -246,7 +246,7 @@ done"#;
     const T: Duration = Duration::from_millis(1500);
 
     #[test]
-    fn a_good_server_reports_its_tool_count() {
+    fn reports_the_tool_count_of_a_good_server() {
         assert_eq!(
             probe_server(&sh(GOOD), T),
             ("reachable", "2 tools".to_string())
@@ -254,7 +254,7 @@ done"#;
     }
 
     #[test]
-    fn a_server_that_exits_is_reported_as_exited() {
+    fn reports_a_server_that_exits_as_exited() {
         assert_eq!(
             probe_server(&sh("exit 3"), T),
             ("failed", "exited before answering".to_string())
@@ -262,7 +262,7 @@ done"#;
     }
 
     #[test]
-    fn a_hanging_server_times_out_and_returns_in_time() {
+    fn times_out_a_hanging_server_and_returns_in_time() {
         let started = Instant::now();
         let (status, detail) = probe_server(&sh("exec sleep 30"), T);
         assert_eq!(status, "failed");
@@ -271,7 +271,7 @@ done"#;
     }
 
     #[test]
-    fn a_server_flooding_unrelated_messages_still_times_out() {
+    fn times_out_a_server_flooding_unrelated_messages() {
         let started = Instant::now();
         let (status, detail) = probe_server(
             &sh(r#"while true; do echo '{"jsonrpc":"2.0","method":"noise"}'; sleep 0.05; done"#),
@@ -283,7 +283,7 @@ done"#;
     }
 
     #[test]
-    fn a_key_supplied_by_the_servers_own_env_is_not_missing() {
+    fn treats_a_key_supplied_by_the_servers_own_env_as_present() {
         let mut spec = sh(GOOD);
         spec["env_vars"] = json!(["CONTEXERE_TEST_SURELY_UNSET_VAR"]);
         spec["env"] = json!({"CONTEXERE_TEST_SURELY_UNSET_VAR": "x"});
@@ -303,7 +303,7 @@ done"#;
     }
 
     #[test]
-    fn http_and_missing_binaries_are_told_apart() {
+    fn tells_http_and_missing_binaries_apart() {
         let http = json!({"url":"https://example.com/mcp?k=v"});
         let (status, detail) = probe_server(&http, Duration::from_secs(1));
         assert_eq!(status, "not_checked");

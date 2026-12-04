@@ -220,7 +220,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_on_with_sandbox_tls_and_mask_entries() {
+    fn reports_claude_masking_on_with_sandbox_tls_and_mask_entries() {
         let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env(),
             "files":[{"path":"~/x","mode":"deny"},{"path":"~/y","mode":"mask"}]}},
             "network":{"tlsTerminate":{}}});
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_inactive_without_the_sandbox() {
+    fn reports_claude_masking_inactive_without_the_sandbox() {
         let user =
             json!({"sandbox":{"credentials":{"envVars":mask_env()}},"network":{"tlsTerminate":{}}});
         let (m, d) = decide_claude(&user, false);
@@ -243,7 +243,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_inactive_without_tls_terminate() {
+    fn reports_claude_masking_inactive_without_tls_terminate() {
         let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env()}}});
         let (m, d) = decide_claude(&user, false);
         assert_eq!(m, Masking::Inactive);
@@ -254,18 +254,18 @@ mod tests {
     }
 
     #[test]
-    fn claude_deny_only_entries_are_off() {
+    fn reports_claude_masking_off_for_deny_only_entries() {
         let deny = json!({"sandbox":{"enabled":true,"credentials":{"envVars":[{"name":"A","mode":"deny"}]}}});
         assert_eq!(decide_claude(&deny, false), (Masking::Off, String::new()));
     }
 
     #[test]
-    fn claude_empty_settings_are_off() {
+    fn reports_claude_masking_off_for_empty_settings() {
         assert_eq!(decide_claude(&Value::Null, false).0, Masking::Off);
     }
 
     #[test]
-    fn claude_project_mask_is_flagged_even_when_user_masking_is_on() {
+    fn flags_an_ignored_project_mask_when_user_masking_is_on() {
         let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env()}},
             "network":{"tlsTerminate":{}}});
         let (m, d) = decide_claude(&user, true);
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    fn claude_project_settings_are_reported_as_ignored() {
+    fn reports_claude_project_settings_as_ignored() {
         let dir = tempfile::tempdir().expect("tempdir");
         let proj = dir.path().join(".claude");
         std::fs::create_dir(&proj).expect("dir");
@@ -292,14 +292,14 @@ mod tests {
     }
 
     #[test]
-    fn claude_unparseable_settings_are_unknown() {
+    fn reports_claude_masking_unknown_for_unparseable_settings() {
         let dir = tempfile::tempdir().expect("tempdir");
         let f = write(dir.path(), "settings.json", "{ nope");
         assert_eq!(claude_at(&f, dir.path()).0, Masking::Unknown);
     }
 
     #[test]
-    fn claude_unreadable_settings_are_unknown_not_off() {
+    fn reports_claude_masking_unknown_not_off_for_unreadable_settings() {
         let dir = tempfile::tempdir().expect("tempdir");
         // A directory where the file should be: readable as a path, not as text.
         let f = dir.path().join("settings.json");
@@ -308,13 +308,13 @@ mod tests {
     }
 
     #[test]
-    fn codex_on_with_a_boolean_proxy() {
+    fn reports_codex_masking_on_with_a_boolean_proxy() {
         let c = toml_of("[features]\ncredential_masking = true\nnetwork_proxy = true\n");
         assert_eq!(decide_codex(&c).0, Masking::On);
     }
 
     #[test]
-    fn codex_on_with_a_table_proxy() {
+    fn reports_codex_masking_on_with_a_table_proxy() {
         let c = toml_of(
             "[features]\ncredential_masking = true\n[features.network_proxy]\nenabled = true\n",
         );
@@ -322,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_inactive_with_a_disabled_table_proxy() {
+    fn reports_codex_masking_inactive_with_a_disabled_table_proxy() {
         let c = toml_of(
             "[features]\ncredential_masking = true\n[features.network_proxy]\nenabled = false\n",
         );
@@ -330,31 +330,31 @@ mod tests {
     }
 
     #[test]
-    fn codex_inactive_without_a_proxy() {
+    fn reports_codex_masking_inactive_without_a_proxy() {
         let c = toml_of("[features]\ncredential_masking = true\n");
         assert_eq!(decide_codex(&c).0, Masking::Inactive);
     }
 
     #[test]
-    fn codex_off_when_only_the_proxy_is_on() {
+    fn reports_codex_masking_off_when_only_the_proxy_is_on() {
         let c = toml_of("[features]\nnetwork_proxy = true\n");
         assert_eq!(decide_codex(&c).0, Masking::Off);
     }
 
     #[test]
-    fn codex_ignores_top_level_keys() {
+    fn ignores_codex_top_level_keys() {
         let c = toml_of("network_proxy = true\ncredential_masking = true\n");
         assert_eq!(decide_codex(&c).0, Masking::Off);
     }
 
     #[test]
-    fn codex_missing_file_is_off() {
+    fn reports_codex_masking_off_for_a_missing_file() {
         let dir = tempfile::tempdir().expect("tempdir");
         assert_eq!(codex_at(&dir.path().join("config.toml")).0, Masking::Off);
     }
 
     #[test]
-    fn codex_broken_file_is_unknown() {
+    fn reports_codex_masking_unknown_for_a_broken_file() {
         let dir = tempfile::tempdir().expect("tempdir");
         let bad = write(dir.path(), "config.toml", "[features\n");
         assert_eq!(codex_at(&bad).0, Masking::Unknown);
