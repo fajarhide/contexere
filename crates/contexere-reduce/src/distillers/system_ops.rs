@@ -1420,7 +1420,7 @@ fn redact_structured(line: &str) -> Option<(String, u32)> {
         let (Some(head), Some(at)) = (c.get(1), c.get(2)) else {
             return c[0].to_string();
         };
-        if is_placeholder_password(&text[head.end()..at.start()]) {
+        if is_placeholder_password(text.get(head.end()..at.start()).unwrap_or_default()) {
             return c[0].to_string();
         }
         count += 1;
@@ -3146,7 +3146,10 @@ mod tests {
         // Built from pieces, so no source line is a credential-shaped URL.
         for pw in ["pass", "Password", "example", "changeme", "xxxx", "***"] {
             let line = format!("postgres://user:{pw}@localhost/db");
-            assert!(redact_in_place(&line).is_none(), "{pw} is a placeholder (#1210)");
+            assert!(
+                redact_in_place(&line).is_none(),
+                "{pw} is a placeholder (#1210)"
+            );
         }
         let real = format!("postgres://user:k8Q2v{}@localhost/db", "Lm4z".repeat(2));
         let (out, n) = redact_in_place(&real).expect("a real-looking password is hidden");
