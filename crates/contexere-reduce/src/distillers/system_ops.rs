@@ -1,5 +1,7 @@
 use crate::distillers::Distiller;
-use crate::guard::limits::{MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_SECRET_RUN};
+use crate::guard::limits::{
+    MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_PROSE_WORDS, MIN_SECRET_RUN,
+};
 use crate::pipeline::{OutputSegment, SignalTier};
 
 pub struct SystemOpsDistiller;
@@ -1017,6 +1019,23 @@ fn references_its_own_name(key: &str, value: &str) -> bool {
     })
 }
 
+/// A quoted English sentence: four or more all-letter words that end in `.`, `!` or `?`,
+/// or carry a comma after a word. Advice and help text under `private_key` (#1209). A
+/// passphrase of bare words has no punctuation, and any digit or symbol rules it out.
+fn is_quoted_prose(text: &str) -> bool {
+    let text = text.trim();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let punctuated = text.ends_with(['.', '!', '?']) || words.iter().any(|w| w.ends_with(','));
+    words.len() >= MIN_PROSE_WORDS
+        && punctuated
+        && words.iter().all(|w| {
+            let word = w.trim_end_matches(['.', ',', '!', '?', ';']);
+            // A chunk of bare punctuation is not a word: `hunter , , !` is one word.
+            word.chars().any(|c| c.is_ascii_alphabetic())
+                && word.chars().all(|c| c.is_ascii_alphabetic() || c == '\'')
+        })
+}
+
 /// One line's redaction decision and its replacement, shared by both callers:
 /// two copies of the application diverged once (#486). `None` delivers the
 /// line as written.
@@ -1040,6 +1059,7 @@ fn redact_assignment(key: &str, value: &str) -> Option<String> {
         || looks_like_parenthesized_code(key, value)
         || (is_a_url_without_credentials(key, literal) && is_only_punctuation(tail))
         || (names_a_path(key, literal) && is_only_punctuation(tail))
+        || (quoted.is_some() && is_only_punctuation(tail) && is_quoted_prose(literal))
     {
         return None;
     }
@@ -1396,6 +1416,9 @@ fn is_a_secret_value(value: &str, whole_line: bool) -> bool {
                 | "optional"
         )
     {
+        return false;
+    }
+    if quoted && is_quoted_prose(bare) {
         return false;
     }
     // A short quoted word is usually a field name, as replay over the corpus showed.
@@ -2377,6 +2400,72 @@ mod tests {
             "PASSWORD=correct.horse.battery",
         ] {
             assert!(redacted(line), "delivered: {line}");
+        }
+    }
+
+    /// A quoted sentence under a secret-sounding key is advice, not a secret (#1209).
+    #[test]
+    fn delivers_a_quoted_sentence_under_a_secret_key() {
+        for line in [
+            r#""private_key": "Replace the key pair, remove the old public key everywhere it is trusted.","#,
+            r#"api_key = "Rotate it in the console, then check usage.""#,
+            r#"  secret_key: 'Keep this out of version control and rotate it often.'"#,
+        ] {
+            assert!(!redacted(line), "redacted: {line}");
+        }
+    }
+
+    #[test]
+    fn redacts_a_quoted_secret_next_to_a_sentence_key() {
+        let random = "Zq7".repeat(9);
+        let spaced = format!("{} {} {}", "Zq7Lm2Xv9", "Kp4Rt8Yw3", "Hn6Bc5Dj1");
+        let pem = format!("-----BEGIN {} KEY-----", "PRIVATE");
+        for line in [
+            format!(r#""private_key": "{random}","#),
+            format!(r#"api_key = "{random}""#),
+            format!(r#"api_key = "{spaced}""#),
+            format!(r#""private_key": "{pem}","#),
+        ] {
+            assert!(redacted(&line), "delivered, length {}", line.len());
+        }
+    }
+
+    /// Punctuation chunks are not words, so one word cannot pass as a sentence (#1209 review).
+    #[test]
+    fn redacts_a_value_padded_with_punctuation_chunks() {
+        let word = "hunter".repeat(2);
+        for line in [
+            format!(r#"PASSWORD="{word} , , !""#),
+            format!(r#""private_key": "{word} . . . .","#),
+            format!(r#"  secret_key: '{word} ! ! ! !'"#),
+        ] {
+            assert!(redacted(&line), "delivered, length {}", line.len());
+        }
+    }
+
+    /// Odd shapes neither panic nor change the verdict (#1209 review).
+    #[test]
+    fn handles_odd_quoted_values_without_panicking() {
+        let sentence = "Rotate the key then check usage again.";
+        let long = format!("{} end.", "word ".repeat(5000));
+        let cases: Vec<(String, bool)> = vec![
+            (format!(r#"api_key = "{sentence}"#), false),
+            (r#"api_key = "    ""#.to_string(), false),
+            (
+                "api_key = \"Rotate\tthe\tkey\tthen\tcheck.\"".to_string(),
+                false,
+            ),
+            (
+                "api_key = \"Rotate\u{3000}the\u{3000}key\u{3000}then\u{3000}check.\"".to_string(),
+                false,
+            ),
+            (format!(r#"api_key = "{long}""#), false),
+            (r#"api_key = """#.to_string(), false),
+            (r#""private_key": "","#.to_string(), false),
+            (format!(r#""private_key": "{}","#, "Zq7".repeat(9)), true),
+        ];
+        for (line, hidden) in cases {
+            assert_eq!(redacted(&line), hidden, "length {}", line.len());
         }
     }
 

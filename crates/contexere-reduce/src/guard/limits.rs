@@ -8,6 +8,9 @@ pub const MAX_PARENTHESES_DEPTH: usize = 32;
 /// not a name: a 32-character hex key passed as an identifier (#1107).
 pub const MIN_SECRET_RUN: usize = 16;
 
+/// A quoted value needs this many words to read as a sentence, not a passphrase (#1209).
+pub const MIN_PROSE_WORDS: usize = 4;
+
 /// A URL password of only `x` or `*` this long is a stand-in, not a value (#1210).
 pub const MIN_PLACEHOLDER_RUN: usize = 3;
 
