@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-05
+
+### Added
+- **`contexere scan` finds the keys your agents already sent to the provider (#1208)**: it reads your Claude Code, Codex and Gemini transcripts and lists each secret by kind and fingerprint, never by value, with the dates and what to rotate. It exits 1 when something needs action, and public keys and fingerprints you ignored do not count.
+
+### Fixed
+- **A placeholder password in a URL is no longer redacted (#1210)**: `pass`, `password`, `example`, `changeme` and runs of `x` or `*` in `scheme://user:<pw>@host` are kept, both in plain text and under a `*_URL` key. Before, `contexere exec cat f > out` turned `postgres://user:pass@localhost/db` into `postgres://user:[REDACTED]@localhost/db` in `out`, and an agent copying fixtures wrote the marker into source. Any other URL password is still hidden. Test `keeps_a_placeholder_url_password` goes red with the check removed.
+
 ## [0.9.1] - 2026-11-30
 
 ### Fixed
