@@ -481,7 +481,12 @@ mod tests {
     fn describe_masks_a_key_in_the_command() {
         // Built at runtime so no key-shaped literal sits in the source.
         let chars = b"aB3dE5gH7jK9mN1pQ3sT5vW7yZ2bC4eF6hJ8";
-        let fake: String = chars.iter().cycle().take(36).map(|&c| c as char).collect();
+        let fake: String = chars
+            .iter()
+            .cycle()
+            .take(36)
+            .map(|&c| char::from(c))
+            .collect();
         let value = format!("ghp_{fake}");
         let r = Route::ToolOutput {
             tool: "Bash".into(),
