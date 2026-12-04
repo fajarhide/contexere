@@ -53,6 +53,10 @@ impl Route {
             Route::ToolOutput {
                 tool,
                 command: None,
+            } if tool == "!" => "you ran it with !".into(),
+            Route::ToolOutput {
+                tool,
+                command: None,
             } => format!("tool output ({tool})"),
             Route::ToolInput { tool } => format!("tool input ({tool})"),
             Route::Pasted => "you pasted it".into(),
@@ -207,6 +211,11 @@ fn claude_line(
                 let route = if e.get("isMeta").and_then(Value::as_bool) == Some(true) {
                     Route::ToolOutput {
                         tool: "hook".into(),
+                        command: None,
+                    }
+                } else if text.contains("<bash-stdout>") {
+                    Route::ToolOutput {
+                        tool: "!".into(),
                         command: None,
                     }
                 } else {
@@ -375,6 +384,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn dedups_same_tree() {
         let d = tempfile::tempdir().unwrap();
         let home = d.path().join("home");
@@ -466,13 +476,24 @@ mod tests {
             command: Some(format!("curl -u x:{value} h")),
         };
         let d = r.describe(&Known::empty());
-        assert!(d.contains("[github]"), "{d}");
+        assert!(d.contains("[github]"), "kind marker missing");
         assert!(
             !value
                 .as_bytes()
                 .windows(12)
                 .any(|w| d.contains(std::str::from_utf8(w).unwrap()))
         );
+    }
+
+    #[test]
+    fn bang_output_is_not_a_paste() {
+        let d = tempfile::tempdir().unwrap();
+        let line = r#"{"type":"user","message":{"content":"<bash-stdout>ok</bash-stdout>"}}"#;
+        let p = write(d.path(), "s.jsonl", line.as_bytes());
+        let (ev, _) = events(Agent::Claude, &p);
+        assert_eq!(ev.len(), 1);
+        assert_ne!(ev[0].route, Route::Pasted);
+        assert_eq!(ev[0].route.describe(&Known::empty()), "you ran it with !");
     }
 
     #[test]
