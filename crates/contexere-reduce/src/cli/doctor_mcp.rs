@@ -176,7 +176,7 @@ fn converse(child: &mut std::process::Child, timeout: Duration) -> Result<usize,
         }
     });
     let mut send = |v: Value| writeln!(stdin, "{v}").and_then(|_| stdin.flush());
-    let mut reply = |id: u64| -> Result<Value, Fail> {
+    let reply = |id: u64| -> Result<Value, Fail> {
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match rx.recv_timeout(left) {

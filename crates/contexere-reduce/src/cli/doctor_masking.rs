@@ -6,6 +6,7 @@
 //!   while `sandbox.enabled` is true.
 //! - Codex: `[features] credential_masking = true` in config.toml, active only while
 //!   `[features] network_proxy = true`.
+//!
 //! A file that does not parse reports `unknown`, never `off`.
 
 use serde::Serialize;
