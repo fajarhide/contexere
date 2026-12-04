@@ -118,3 +118,7 @@ mod tests {
         assert!(matches!(check_input(&big), InputCheck::TooLarge));
     }
 }
+
+/// How long `doctor --mcp` waits on one MCP server for `initialize` plus `tools/list`
+/// before killing it (#1095). Servers run in parallel, so this bounds the whole check.
+pub const MCP_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);

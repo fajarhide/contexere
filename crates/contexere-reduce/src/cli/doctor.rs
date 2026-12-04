@@ -10,6 +10,10 @@ const FLAGS: super::Flags = &[
     ),
     ("--json", "Machine-readable JSON output"),
     (
+        "--mcp",
+        "Start each configured MCP server and check it answers (runs their commands)",
+    ),
+    (
         "--detail",
         "Print every integration row, not just the ones needing attention",
     ),
@@ -22,7 +26,7 @@ fn print_help() {
         "doctor".bold().yellow()
     );
     println!("\n{}", "USAGE:".bold().bright_white());
-    println!("  contexere doctor {}", "[--fix]".cyan());
+    println!("  contexere doctor {}", "[--fix] [--mcp]".cyan());
 
     println!("\n{}", "DESCRIPTION:".bold().bright_white());
     println!("  Checks the health of your Contexere installation, including:");
@@ -72,6 +76,11 @@ pub struct DoctorJson {
     /// One entry per integration, in `doctor`'s order, so a reader can tell which
     /// host a warning is about and whether that host is installed (#1177).
     pub agents: Vec<DoctorAgent>,
+    /// Each host's own credential masking state (#1096).
+    pub masking: Vec<super::doctor_masking::HostMasking>,
+    /// Only with `--mcp` (#1095).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mcp: Option<Vec<super::doctor_mcp::Probe>>,
 }
 
 #[derive(serde::Serialize)]
@@ -243,6 +252,9 @@ fn run_json(args: &[String]) -> anyhow::Result<()> {
         fix_available,
         warnings,
         agents,
+        masking: super::doctor_masking::collect(),
+        mcp: super::has_flag(args, "--mcp")
+            .then(|| super::doctor_mcp::probe_all(crate::guard::limits::MCP_PROBE_TIMEOUT)),
     };
 
     println!("{}", serde_json::to_string_pretty(&output)?);
@@ -594,6 +606,25 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         println!(
             "   {}",
             format!("{:<HOST_TIER_W$}{}", tier.name(), tier.label()).bright_black()
+        );
+    }
+
+    println!("\n {}", "Credential masking:".bold().bright_white());
+    for m in super::doctor_masking::collect() {
+        println!(
+            "  {:<15} {}",
+            format!("{}:", m.host).bright_black(),
+            m.masking.label()
+        );
+    }
+
+    if super::has_flag(args, "--mcp") {
+        println!("\n {}", "MCP servers:".bold().bright_white());
+        print!(
+            "{}",
+            super::doctor_mcp::render(&super::doctor_mcp::probe_all(
+                crate::guard::limits::MCP_PROBE_TIMEOUT
+            ))
         );
     }
 

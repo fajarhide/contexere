@@ -5,6 +5,7 @@ Memeriksa bahwa pemasangannya sehat, dan memperbaiki yang bisa ia perbaiki.
 ```sh
 contexere doctor
 contexere doctor --fix
+contexere doctor --mcp
 ```
 
 Ia mencakup versi dan keterjangkauan binary-nya, direktori konfigurasi dan basis
@@ -15,6 +16,7 @@ data, pemasangan hook per host, pendaftaran server MCP, dan pemuatan sinyal.
 | flag | efeknya |
 |---|---|
 | `--fix` | Perbaiki masalah konfigurasi dan integrasi secara otomatis |
+| `--mcp` | Jalankan setiap server MCP stdio yang dikonfigurasi host Anda, kirim `initialize` dan `tools/list`, lalu laporkan satu baris tiap server: terjangkau dengan N tool, gagal, atau dilewati (variabel env yang dibutuhkan belum di-set). Batas 5 detik per server, server HTTP tidak diperiksa. Hanya mencetak nama dan status |
 | `--detail` | Cetak semua baris integrasi, bukan hanya yang perlu perhatian |
 | `--json` | Bisa dibaca mesin |
 | `--help`, `-h` | Bantuan |
@@ -33,6 +35,11 @@ akan menggerakkan angka penyulingannya. Lihat
 mengatakannya, dan menyuruh Anda memotong sebuah tag. Pada build rilis tidak ada
 baris seperti itu. Ini ada supaya binary yang ditandai tanpa memindahkan entri
 changelog-nya menuduh dirinya sendiri, bukan terkirim diam-diam.
+
+**Penyamaran kredensial.** Satu baris per host terpasang yang punya pengaturan
+penyamarannya sendiri (Claude Code, Codex): `on`, `configured but inactive` (misalnya
+sandbox mati), `off`, atau `unknown` bila konfigurasinya tidak bisa diurai. `doctor`
+hanya melaporkannya.
 
 **Hitungan retensi terkini.** Berapa banyak yang ada di setiap tingkat ingatan
 saat ini.

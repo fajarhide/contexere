@@ -5,6 +5,7 @@ Checks that the installation is healthy, and repairs what it can.
 ```sh
 contexere doctor
 contexere doctor --fix
+contexere doctor --mcp
 ```
 
 It covers the binary's version and accessibility, the configuration directory and
@@ -15,6 +16,7 @@ database, hook installation per host, MCP server registration, and signal loadin
 | flag | effect |
 |---|---|
 | `--fix` | Repair configuration and integration issues automatically |
+| `--mcp` | Start each stdio MCP server your hosts have configured, send `initialize` and `tools/list`, and report one line each: reachable with N tools, failed, or skipped (a required env var is not set). 5 second limit per server, HTTP servers are not checked. Prints names and status only |
 | `--detail` | Print every integration row, not only the ones needing attention |
 | `--json` | Machine readable |
 | `--help`, `-h` | Help |
@@ -30,6 +32,10 @@ distillation numbers. See [Supported agents](../agents.md).
 under `## [Unreleased]` says so, and tells you to cut a tag. On a release build there
 is no such line. This exists so a binary that was tagged without moving the changelog
 entries accuses itself rather than shipping quietly.
+
+**Credential masking.** One line per installed host that has its own masking
+setting (Claude Code, Codex): `on`, `configured but inactive` (for example the sandbox
+is off), `off`, or `unknown` when the config does not parse. `doctor` only reports it.
 
 **Live retention counts.** How much is in each memory tier right now.
 
