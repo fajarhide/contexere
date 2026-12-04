@@ -33,11 +33,11 @@ pub enum Route {
         tool: String,
         command: Option<String>,
     },
-    ToolInput {
-        tool: String,
-    },
     Pasted,
+    /// A prompt the user's own hook refused, so it stayed on this machine.
+    Blocked,
     Assistant,
+    Metadata,
 }
 
 impl Route {
@@ -58,9 +58,10 @@ impl Route {
                 tool,
                 command: None,
             } => format!("tool output ({tool})"),
-            Route::ToolInput { tool } => format!("tool input ({tool})"),
             Route::Pasted => "you pasted it".into(),
+            Route::Blocked => "you pasted it, blocked before sending (local copy only)".into(),
             Route::Assistant => "the agent wrote it".into(),
+            Route::Metadata => "transcript metadata".into(),
         }
     }
 }
@@ -123,7 +124,7 @@ fn glob(bases: &[PathBuf], exts: &[&str]) -> Found {
             match entry {
                 Ok(e) => {
                     let ext = e.path().extension().and_then(|x| x.to_str()).unwrap_or("");
-                    if e.file_type().is_file() && exts.contains(&ext) {
+                    if e.path().is_file() && exts.contains(&ext) {
                         files.insert(e.path().canonicalize().unwrap_or_else(|_| e.into_path()));
                     }
                 }
@@ -237,7 +238,13 @@ fn claude_line(
         }
         // Request copies of messages already scanned; they are a quarter of the bytes.
         Some("api-request" | "api-request-blob" | "api-request-shape" | "last-prompt") => {}
-        _ => emit(Route::Assistant, dump(e)),
+        Some("system")
+            if e.get("content")
+                .is_some_and(|c| c.to_string().contains("blocked by hook")) =>
+        {
+            emit(Route::Blocked, dump(e.get("content").unwrap_or(&null)));
+        }
+        _ => emit(Route::Metadata, dump(e)),
     }
 }
 
@@ -373,6 +380,45 @@ mod tests {
         let (ev, _) = events(Agent::Claude, &p);
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].route, Route::Pasted);
+    }
+
+    #[test]
+    fn claude_metadata_and_blocked_routes() {
+        let d = tempfile::tempdir().unwrap();
+        let body = concat!(
+            r#"{"type":"summary","summary":"x"}"#,
+            "\n",
+            r#"{"type":"system","content":"Stop hook: prompt blocked by hook"}"#,
+            "\n",
+            r#"{"type":"system","content":"compacted"}"#,
+            "\n",
+        );
+        let p = write(d.path(), "s.jsonl", body.as_bytes());
+        let (ev, _) = events(Agent::Claude, &p);
+        let routes: Vec<_> = ev.iter().map(|e| e.route.clone()).collect();
+        assert_eq!(routes, [Route::Metadata, Route::Blocked, Route::Metadata]);
+        assert_eq!(
+            Route::Blocked.describe(&Known::empty()),
+            "you pasted it, blocked before sending (local copy only)"
+        );
+        assert_eq!(
+            Route::Metadata.describe(&Known::empty()),
+            "transcript metadata"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn follows_a_symlinked_jsonl() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let real = write(d.path(), "elsewhere/a.jsonl", b"{}\n");
+        fs::create_dir_all(home.join(".claude/projects/p")).unwrap();
+        std::os::unix::fs::symlink(&real, home.join(".claude/projects/p/a.jsonl")).unwrap();
+        let Found::Files(files) = agent_files(Agent::Claude, &home, None) else {
+            panic!("expected files")
+        };
+        assert_eq!(files.len(), 1);
     }
 
     #[test]

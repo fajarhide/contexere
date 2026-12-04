@@ -82,12 +82,18 @@ fn label(path: &Path, home: &Path) -> String {
     }
 }
 
+/// The cwd plus common project dirs; a cwd of home or above would walk the whole home tree.
+fn default_roots(cwd: Option<PathBuf>, home: &Path) -> Vec<PathBuf> {
+    cwd.into_iter()
+        .filter(|c| !home.starts_with(c))
+        .chain(["project", "code", "src"].map(|d| home.join(d)))
+        .collect()
+}
+
 /// Env files under the configured roots plus the fixed home sources, sorted and deduplicated.
 fn known_sources(cfg: &ScanConfig, home: &Path) -> Vec<PathBuf> {
     let roots: Vec<PathBuf> = if cfg.known_sources.is_empty() {
-        let cwd = std::env::current_dir().into_iter();
-        cwd.chain(["project", "code", "src"].map(|d| home.join(d)))
-            .collect()
+        default_roots(std::env::current_dir().ok(), home)
     } else {
         cfg.known_sources.iter().map(|r| expand(r, home)).collect()
     };
@@ -102,10 +108,7 @@ fn known_sources(cfg: &ScanConfig, home: &Path) -> Vec<PathBuf> {
                     || !(e.file_type().is_dir()
                         && SKIP_DIRS.contains(&e.file_name().to_string_lossy().as_ref()))
             });
-        for e in walk
-            .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_file())
-        {
+        for e in walk.filter_map(Result::ok).filter(|e| e.path().is_file()) {
             let name = e.file_name().to_string_lossy();
             if (name == ".env" || name.starts_with(".env."))
                 && !is_fixture_path(&e.path().to_string_lossy())
@@ -256,6 +259,31 @@ mod tests {
             ignore: vec![],
             known_sources: vec![dir.display().to_string()],
         }
+    }
+
+    #[test]
+    fn default_roots_skip_a_cwd_that_is_home_or_above() {
+        let home = Path::new("/h/u");
+        for cwd in ["/h/u", "/h", "/"] {
+            assert_eq!(default_roots(Some(cwd.into()), home).len(), 3, "{cwd}");
+        }
+        let r = default_roots(Some("/h/u/work".into()), home);
+        assert_eq!(r.len(), 4);
+        assert_eq!(r[0], Path::new("/h/u/work"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn follows_a_symlinked_env_file() {
+        let home = tempfile::tempdir().unwrap();
+        let val = fake(12);
+        let real = home.path().join("elsewhere.txt");
+        fs::write(&real, format!("SOME_KEY={val}\n")).unwrap();
+        let proj = home.path().join("proj");
+        fs::create_dir(&proj).unwrap();
+        std::os::unix::fs::symlink(&real, proj.join(".env")).unwrap();
+        let known = load_known(&cfg_for(&proj), home.path());
+        assert!(known.contains(&val).is_some());
     }
 
     #[test]
