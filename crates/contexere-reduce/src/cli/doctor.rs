@@ -614,7 +614,7 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         println!(
             "  {:<15} {}",
             format!("{}:", m.host).bright_black(),
-            m.masking.label()
+            m.line()
         );
     }
 

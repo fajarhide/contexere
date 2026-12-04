@@ -37,9 +37,13 @@ baris seperti itu. Ini ada supaya binary yang ditandai tanpa memindahkan entri
 changelog-nya menuduh dirinya sendiri, bukan terkirim diam-diam.
 
 **Penyamaran kredensial.** Satu baris per host terpasang yang punya pengaturan
-penyamarannya sendiri (Claude Code, Codex): `on`, `configured but inactive` (misalnya
-sandbox mati), `off`, atau `unknown` bila konfigurasinya tidak bisa diurai. `doctor`
-hanya melaporkannya.
+penyamarannya sendiri (Claude Code, Codex): `on`, `configured but inactive` (disertai
+apa yang kurang), `off`, atau `unknown` bila konfigurasinya tidak bisa diurai. `doctor`
+hanya melaporkannya dan hanya membaca konfigurasi pengguna. Claude Code butuh entri
+`mode: "mask"` di `sandbox.credentials`, `sandbox.enabled`, dan `network.tlsTerminate`;
+entri mask di `.claude/settings.json` proyek diabaikan host dan ditandai. Codex butuh
+`[features] credential_masking = true` dan `features.network_proxy` aktif. Untuk Codex,
+aksi rahasia proxy dan sandbox tidak diperiksa.
 
 **Hitungan retensi terkini.** Berapa banyak yang ada di setiap tingkat ingatan
 saat ini.

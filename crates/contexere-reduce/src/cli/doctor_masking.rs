@@ -1,11 +1,14 @@
 //! `doctor`'s credential-masking line per host (#1096). Reports what the host's own
-//! config says; it does not turn anything on.
+//! user config says; it does not turn anything on.
 //!
-//! Assumed, not confirmed against the hosts' docs (both are experimental):
-//! - Claude Code: `sandbox.credentials.mode == "mask"` in settings.json, active only
-//!   while `sandbox.enabled` is true.
-//! - Codex: `[features] credential_masking = true` in config.toml, active only while
-//!   `[features] network_proxy = true`.
+//! Sources, checked 2026-12-05:
+//! - Claude Code, <https://code.claude.com/docs/en/sandboxing> ("Mask credentials"):
+//!   `sandbox.credentials.envVars[]` and `.files[]` entries with `mode: "mask"`,
+//!   which need `sandbox.enabled` and `network.tlsTerminate`, and are honoured only
+//!   from user, managed and `--settings` config, never a project's `.claude/settings*.json`.
+//! - Codex, openai/codex `codex-rs/features/src/lib.rs` and `core/config.schema.json`:
+//!   `[features] credential_masking = true`, which needs `features.network_proxy`
+//!   (a boolean, or a table with `enabled = true`) and is not read from project config.
 //!
 //! A file that does not parse reports `unknown`, never `off`.
 
@@ -23,51 +26,103 @@ pub enum Masking {
     Unknown,
 }
 
-impl Masking {
-    pub fn label(self) -> &'static str {
-        match self {
+#[derive(Serialize, Debug, PartialEq)]
+pub struct HostMasking {
+    pub host: &'static str,
+    pub masking: Masking,
+    pub detail: String,
+}
+
+impl HostMasking {
+    pub fn line(&self) -> String {
+        let label = match self.masking {
             Masking::On => "on",
             Masking::Inactive => "configured but inactive",
             Masking::Off => "off",
-            Masking::Unknown => "unknown (config did not parse)",
+            Masking::Unknown => "unknown",
+        };
+        if self.detail.is_empty() {
+            label.to_string()
+        } else {
+            format!("{label} ({})", self.detail)
         }
     }
 }
 
-#[derive(Serialize, Debug)]
-pub struct HostMasking {
-    pub host: &'static str,
-    pub masking: Masking,
+fn mask_entries(config: &Value) -> usize {
+    ["envVars", "files"]
+        .iter()
+        .filter_map(|k| {
+            config
+                .pointer(&format!("/sandbox/credentials/{k}"))?
+                .as_array()
+        })
+        .flatten()
+        .filter(|e| e.get("mode").and_then(Value::as_str) == Some("mask"))
+        .count()
 }
 
-/// Pure decision from a parsed config, per host id.
-pub fn decide(host_id: &str, config: &Value) -> Masking {
-    let flag = |v: Option<&Value>| v.and_then(Value::as_bool).unwrap_or(false);
-    let (configured, active) = match host_id {
-        "claude" => (
-            config
-                .pointer("/sandbox/credentials/mode")
-                .and_then(Value::as_str)
-                == Some("mask"),
-            flag(config.pointer("/sandbox/enabled")),
-        ),
-        _ => (
-            flag(config.pointer("/features/credential_masking")),
-            flag(config.pointer("/features/network_proxy")),
-        ),
-    };
-    match (configured, active) {
-        (false, _) => Masking::Off,
-        (true, false) => Masking::Inactive,
-        (true, true) => Masking::On,
+/// Claude Code, from the user settings. `project_has_mask` says the current
+/// project's own settings carry mask entries, which the host ignores.
+pub fn decide_claude(user: &Value, project_has_mask: bool) -> (Masking, String) {
+    let entries = mask_entries(user);
+    if entries == 0 {
+        let detail = if project_has_mask {
+            "mask entries in this project's .claude/settings are ignored, move them to user settings"
+        } else {
+            ""
+        };
+        return (Masking::Off, detail.to_string());
+    }
+    let mut missing = Vec::new();
+    if user.pointer("/sandbox/enabled").and_then(Value::as_bool) != Some(true) {
+        missing.push("sandbox.enabled is not true");
+    }
+    if user.pointer("/network/tlsTerminate").is_none() {
+        missing.push("network.tlsTerminate is missing");
+    }
+    let plural = if entries == 1 { "entry" } else { "entries" };
+    if missing.is_empty() {
+        (Masking::On, format!("{entries} mask {plural}"))
+    } else {
+        (
+            Masking::Inactive,
+            format!("{entries} mask {plural}, {}", missing.join(", ")),
+        )
     }
 }
 
-fn read(path: &Path) -> Masking {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        // No file: the host is on defaults, where masking is off.
-        return Masking::Off;
-    };
+/// Codex, from the user `config.toml` as JSON.
+pub fn decide_codex(config: &Value) -> (Masking, String) {
+    if config
+        .pointer("/features/credential_masking")
+        .and_then(Value::as_bool)
+        != Some(true)
+    {
+        return (Masking::Off, String::new());
+    }
+    let proxy = config.pointer("/features/network_proxy");
+    let proxy_on = proxy.and_then(Value::as_bool).unwrap_or(false)
+        || proxy
+            .and_then(|p| p.get("enabled"))
+            .and_then(Value::as_bool)
+            == Some(true);
+    if proxy_on {
+        (
+            Masking::On,
+            "proxy secret actions and sandbox not checked".to_string(),
+        )
+    } else {
+        (
+            Masking::Inactive,
+            "features.network_proxy is not enabled".to_string(),
+        )
+    }
+}
+
+/// `None` when the file is absent (host on defaults); `Some(Err)` when it does not parse.
+fn parse(path: &Path) -> Option<Result<Value, ()>> {
+    let text = std::fs::read_to_string(path).ok()?;
     let parsed = if path.extension().is_some_and(|e| e == "toml") {
         toml::from_str::<toml::Value>(&text)
             .ok()
@@ -77,16 +132,25 @@ fn read(path: &Path) -> Masking {
             .or_else(|_| serde_json::from_str(&crate::agents::plain_json(&text)))
             .ok()
     };
-    match parsed {
-        Some(config) => {
-            let id = if path.extension().is_some_and(|e| e == "toml") {
-                "codex"
-            } else {
-                "claude"
-            };
-            decide(id, &config)
-        }
-        None => Masking::Unknown,
+    Some(parsed.ok_or(()))
+}
+
+fn claude_at(settings: &Path, project_dir: &Path) -> (Masking, String) {
+    let project_has_mask = ["settings.json", "settings.local.json"].iter().any(|f| {
+        matches!(parse(&project_dir.join(".claude").join(f)), Some(Ok(v)) if mask_entries(&v) > 0)
+    });
+    match parse(settings) {
+        None => decide_claude(&Value::Null, project_has_mask),
+        Some(Ok(v)) => decide_claude(&v, project_has_mask),
+        Some(Err(())) => (Masking::Unknown, "settings did not parse".to_string()),
+    }
+}
+
+fn codex_at(config: &Path) -> (Masking, String) {
+    match parse(config) {
+        None => decide_codex(&Value::Null),
+        Some(Ok(v)) => decide_codex(&v),
+        Some(Err(())) => (Masking::Unknown, "config did not parse".to_string()),
     }
 }
 
@@ -95,18 +159,23 @@ pub fn collect() -> Vec<HostMasking> {
     use crate::agents::AgentIntegration;
     let mut out = Vec::new();
     if crate::agents::ClaudeIntegration.present() {
+        let cwd = std::env::current_dir().unwrap_or_default();
+        let (masking, detail) = claude_at(&crate::agents::claude::get_settings_path(), &cwd);
         out.push(HostMasking {
             host: "Claude Code",
-            masking: read(&crate::agents::claude::get_settings_path()),
+            masking,
+            detail,
         });
     }
     let codex = crate::agents::CodexIntegration;
     if codex.present()
         && let Some((path, _)) = codex.mcp_config()
     {
+        let (masking, detail) = codex_at(&path);
         out.push(HostMasking {
             host: "Codex CLI",
-            masking: read(&path),
+            masking,
+            detail,
         });
     }
     out
@@ -121,40 +190,96 @@ mod tests {
         serde_json::to_value(toml::from_str::<toml::Value>(text).expect("fixture")).expect("json")
     }
 
-    #[test]
-    fn claude_code_states() {
-        let on = json!({"sandbox":{"enabled":true,"credentials":{"mode":"mask"}}});
-        let inactive = json!({"sandbox":{"credentials":{"mode":"mask"}}});
-        let off = json!({"sandbox":{"enabled":true}});
-        assert_eq!(decide("claude", &on), Masking::On);
-        assert_eq!(decide("claude", &inactive), Masking::Inactive);
-        assert_eq!(decide("claude", &off), Masking::Off);
-        assert_eq!(decide("claude", &json!({})), Masking::Off);
+    fn mask_env() -> Value {
+        json!([{"name":"SOME_VAR","mode":"mask"}])
     }
 
     #[test]
-    fn codex_states() {
-        let on = toml_of("[features]\ncredential_masking = true\nnetwork_proxy = true\n");
-        let inactive = toml_of("[features]\ncredential_masking = true\n");
-        let off = toml_of("[features]\nnetwork_proxy = true\n");
-        assert_eq!(decide("codex", &on), Masking::On);
-        assert_eq!(decide("codex", &inactive), Masking::Inactive);
-        assert_eq!(decide("codex", &off), Masking::Off);
+    fn claude_on_with_sandbox_tls_and_a_mask_entry() {
+        let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env(),
+            "files":[{"path":"~/x","mode":"deny"},{"path":"~/y","mode":"mask"}]}},
+            "network":{"tlsTerminate":{}}});
+        assert_eq!(
+            decide_claude(&user, false),
+            (Masking::On, "2 mask entries".to_string())
+        );
     }
 
     #[test]
-    fn a_missing_file_is_off_and_a_broken_one_is_unknown() {
+    fn claude_inactive_says_what_is_missing() {
+        let no_sandbox =
+            json!({"sandbox":{"credentials":{"envVars":mask_env()}},"network":{"tlsTerminate":{}}});
+        let (m, d) = decide_claude(&no_sandbox, false);
+        assert_eq!(m, Masking::Inactive);
+        assert!(
+            d.contains("sandbox.enabled") && !d.contains("tlsTerminate"),
+            "{d}"
+        );
+        let no_tls = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env()}}});
+        let (m, d) = decide_claude(&no_tls, false);
+        assert_eq!(m, Masking::Inactive);
+        assert!(
+            d.contains("network.tlsTerminate") && !d.contains("sandbox.enabled"),
+            "{d}"
+        );
+    }
+
+    #[test]
+    fn claude_off_without_mask_entries_even_with_deny_only() {
+        let deny = json!({"sandbox":{"enabled":true,"credentials":{"envVars":[{"name":"A","mode":"deny"}]}}});
+        assert_eq!(decide_claude(&deny, false), (Masking::Off, String::new()));
+        assert_eq!(decide_claude(&Value::Null, false).0, Masking::Off);
+    }
+
+    #[test]
+    fn claude_project_settings_are_reported_as_ignored() {
         let dir = tempfile::tempdir().expect("tempdir");
-        assert_eq!(read(&dir.path().join("settings.json")), Masking::Off);
-        let bad = dir.path().join("config.toml");
-        std::fs::write(&bad, "[features\n").expect("fixture");
-        assert_eq!(read(&bad), Masking::Unknown);
-        let good = dir.path().join("settings.json");
+        let proj = dir.path().join(".claude");
+        std::fs::create_dir(&proj).expect("dir");
         std::fs::write(
-            &good,
-            r#"{"sandbox":{"enabled":true,"credentials":{"mode":"mask"}}}"#,
+            proj.join("settings.json"),
+            r#"{"sandbox":{"enabled":true,"credentials":{"envVars":[{"name":"A","mode":"mask"}]}}}"#,
         )
         .expect("fixture");
-        assert_eq!(read(&good), Masking::On);
+        let (m, d) = claude_at(&dir.path().join("absent.json"), dir.path());
+        assert_eq!(m, Masking::Off);
+        assert!(d.contains("ignored"), "{d}");
+    }
+
+    #[test]
+    fn claude_unparseable_settings_are_unknown() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let f = dir.path().join("settings.json");
+        std::fs::write(&f, "{ nope").expect("fixture");
+        assert_eq!(claude_at(&f, dir.path()).0, Masking::Unknown);
+    }
+
+    #[test]
+    fn codex_states_with_boolean_and_table_proxy() {
+        let on_bool = toml_of("[features]\ncredential_masking = true\nnetwork_proxy = true\n");
+        let on_table = toml_of(
+            "[features]\ncredential_masking = true\n[features.network_proxy]\nenabled = true\n",
+        );
+        assert_eq!(decide_codex(&on_bool).0, Masking::On);
+        assert_eq!(decide_codex(&on_table).0, Masking::On);
+        let off_table = toml_of(
+            "[features]\ncredential_masking = true\n[features.network_proxy]\nenabled = false\n",
+        );
+        let no_proxy = toml_of("[features]\ncredential_masking = true\n");
+        assert_eq!(decide_codex(&off_table).0, Masking::Inactive);
+        assert_eq!(decide_codex(&no_proxy).0, Masking::Inactive);
+        let off = toml_of("[features]\nnetwork_proxy = true\n");
+        let top_level = toml_of("network_proxy = true\ncredential_masking = true\n");
+        assert_eq!(decide_codex(&off).0, Masking::Off);
+        assert_eq!(decide_codex(&top_level).0, Masking::Off);
+    }
+
+    #[test]
+    fn codex_missing_file_is_off_and_broken_file_is_unknown() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(codex_at(&dir.path().join("config.toml")).0, Masking::Off);
+        let bad = dir.path().join("config.toml");
+        std::fs::write(&bad, "[features\n").expect("fixture");
+        assert_eq!(codex_at(&bad).0, Masking::Unknown);
     }
 }
