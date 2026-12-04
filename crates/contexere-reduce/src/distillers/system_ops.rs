@@ -2452,11 +2452,11 @@ mod tests {
             (format!(r#"api_key = "{sentence}"#), false),
             (r#"api_key = "    ""#.to_string(), false),
             (
-                format!("api_key = \"Rotate\tthe\tkey\tthen\tcheck.\""),
+                "api_key = \"Rotate\tthe\tkey\tthen\tcheck.\"".to_string(),
                 false,
             ),
             (
-                format!("api_key = \"Rotate\u{3000}the\u{3000}key\u{3000}then\u{3000}check.\""),
+                "api_key = \"Rotate\u{3000}the\u{3000}key\u{3000}then\u{3000}check.\"".to_string(),
                 false,
             ),
             (format!(r#"api_key = "{long}""#), false),
