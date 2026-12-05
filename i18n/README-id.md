@@ -40,7 +40,8 @@ Contexere membuang apa yang tidak dibutuhkan model, sebelum model membacanya. Ti
 - Mencetak token atau password pada output yang ia tulis ulang: menggantinya dengan `[REDACTED]` sebelum model melihatnya.
 - Perintah gagal: diteruskan persis seperti yang dicetak, supaya error yang sebenarnya sampai ke agent. Kredensial yang dicetak perintah yang gagal ikut sampai ke agent.
 - Membaca JSON, YAML atau CSV: dibiarkan byte demi byte.
-- `contexere doctor` memeriksa bahwa Hook tiap agent berjalan dan melakukan redaksi.
+- `contexere doctor` memeriksa bahwa Hook tiap agent berjalan dan melakukan redaksi. `--mcp` menjalankan tiap MCP server stdio dan memeriksa server itu menjawab, dan ia membaca apakah Claude Code dan Codex menyalakan masking kunci bawaannya (sebuah pengaturan, bukan bukti kuncinya tetap tersembunyi).
+- `contexere scan` menampilkan kunci yang sudah terlanjur dikirim agent kamu ke AI, lewat sidik jari, tidak pernah kuncinya sendiri.
 
 Biayanya sekitar 21 ms per perintah. Penghematan tergantung pada apa yang dikerjakan agent kamu; jalankan `contexere stats` untuk angka kamu sendiri. Metode dan angka lengkap ada di [halaman benchmark](https://omni.weekndlabs.com/docs/develop/benchmarks).
 
@@ -62,9 +63,10 @@ Di dalam Claude Code, `/plugin marketplace add fajarhide/contexere` lalu `/plugi
 ## Penggunaan
 
 ```bash
-contexere init      # pilih agent kamu: Claude Code, Codex, Cursor, VS Code dan lainnya
+contexere init      # pilih agent kamu: Claude Code, Codex, Cursor, VS Code dan lainnya (`--plan` untuk pratinjau)
 contexere doctor    # periksa keterpasangannya, atau `contexere doctor --fix`
 contexere stats     # apa yang dihemat Contexere di riwayat kamu sendiri
+contexere scan      # kunci yang sudah terkirim ke AI, dan apa yang perlu diganti
 ```
 
 <img src="../media/doctor.svg" alt="contexere doctor: each agent's hooks are run with a canary credential to prove they fire and redact" width="720" />

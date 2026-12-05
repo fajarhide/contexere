@@ -45,7 +45,8 @@ Contexere takes out what the model does not need, before the model reads it. Not
 - Prints a token or password in output it rewrites: replaces it with `[REDACTED]` before the model sees it.
 - Fails a command: passes it through as printed, so the real error reaches the agent. A credential printed by a failing command reaches the agent too.
 - Reads JSON, YAML or CSV: leaves it byte for byte.
-- `contexere doctor` checks that each agent's hooks fire and redact.
+- `contexere doctor` checks that each agent's hooks fire and redact. `--mcp` starts each stdio MCP server and checks it answers, and it reads whether Claude Code and Codex have their own key masking turned on (a setting, not proof the keys stay hidden).
+- `contexere scan` lists the keys your agents already sent to the AI, by fingerprint, never the key itself.
 
 It costs about 21 ms per command. Savings depend on what your agent does; run `contexere stats` for your own figure. Method and full numbers are on the [benchmarks page](https://omni.weekndlabs.com/docs/develop/benchmarks).
 
@@ -67,9 +68,10 @@ Inside Claude Code, `/plugin marketplace add fajarhide/contexere` then `/plugin 
 ## Usage
 
 ```bash
-contexere init      # pick your agents: Claude Code, Codex, Cursor, VS Code and more
+contexere init      # pick your agents: Claude Code, Codex, Cursor, VS Code and more (`--plan` to preview)
 contexere doctor    # check it is wired, or `contexere doctor --fix`
 contexere stats     # what Contexere saved on your own history
+contexere scan      # keys your agents already sent to the AI, and what to rotate
 ```
 
 <img src="media/doctor.svg" alt="contexere doctor: each agent's hooks are run with a canary credential to prove they fire and redact" width="720" />
