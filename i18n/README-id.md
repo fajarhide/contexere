@@ -40,7 +40,7 @@ Contexere membuang apa yang tidak dibutuhkan model, sebelum model membacanya. Ti
 - Mencetak token atau password pada output yang ia tulis ulang: menggantinya dengan `[REDACTED]` sebelum model melihatnya.
 - Perintah gagal: diteruskan persis seperti yang dicetak, supaya error yang sebenarnya sampai ke agent. Kredensial yang dicetak perintah yang gagal ikut sampai ke agent.
 - Membaca JSON, YAML atau CSV: dibiarkan byte demi byte.
-- `contexere doctor` memeriksa bahwa Hook tiap agent berjalan dan melakukan redaksi, bahwa tiap MCP server menjawab (`--mcp`), dan apakah agent menyembunyikan kunci kamu dari AI.
+- `contexere doctor` memeriksa bahwa Hook tiap agent berjalan dan melakukan redaksi. `--mcp` menjalankan tiap MCP server stdio dan memeriksa server itu menjawab, dan ia membaca apakah Claude Code dan Codex menyalakan masking kunci bawaannya (sebuah pengaturan, bukan bukti kuncinya tetap tersembunyi).
 - `contexere scan` menampilkan kunci yang sudah terlanjur dikirim agent kamu ke AI, lewat sidik jari, tidak pernah kuncinya sendiri.
 
 Biayanya sekitar 21 ms per perintah. Penghematan tergantung pada apa yang dikerjakan agent kamu; jalankan `contexere stats` untuk angka kamu sendiri. Metode dan angka lengkap ada di [halaman benchmark](https://omni.weekndlabs.com/docs/develop/benchmarks).
