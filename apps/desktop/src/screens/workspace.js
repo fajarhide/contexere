@@ -23,7 +23,7 @@ const folders = new Set();
 let openedFor = "";
 let lastNote = "";
 let agentShown = "Source";
-/** The view each note was last drawn in, so Show as can redraw it. @type {Map<string, HTMLElement>} */
+/** Where each note is drawn, so a Show as change redraws every open copy. @type {Map<string, Set<HTMLElement>>} */
 const views = new Map();
 
 /** @type {import("../data.js").SyncStatus | null} */
@@ -221,11 +221,14 @@ export async function renderNote(view, e) {
     return;
   }
   const n = await loadNote(e.name);
+  // The tab moved on while the note was read: this box is no longer on the page.
+  if (!view.isConnected) return;
   lastNote = n.name;
-  views.set(n.name, view);
+  if (!views.has(n.name)) views.set(n.name, new Set());
+  /** @type {Set<HTMLElement>} */ (views.get(n.name)).add(view);
   draw(view, n);
   // Opening a note from the tree redraws the tree, so focus moves to the note's title.
-  if (!view.hidden && (document.activeElement === document.body || !document.activeElement)) {
+  if (!view.closest("[hidden]") && (document.activeElement === document.body || !document.activeElement)) {
     /** @type {HTMLElement | null} */ (view.querySelector("[data-title]"))?.focus();
   }
 }
@@ -239,10 +242,15 @@ export function noteActions(e) {
     select.replaceChildren(...["Source", ...n.agents.map((a) => a.name)].map((a) => el("option", null, a)));
     select.value = effectiveAgent(n);
   }, () => {});
+  // Show as is one choice for the whole window, so every open note follows it.
   select.addEventListener("change", async () => {
     agentShown = select.value;
-    const view = views.get(name);
-    if (view) draw(view, await loadNote(name));
+    for (const [noteName, set] of views) {
+      for (const v of set) {
+        if (!v.isConnected) { set.delete(v); continue; }
+        draw(v, await loadNote(noteName));
+      }
+    }
   });
   const status = el("span", { class: "muted edit-status", role: "status" });
   const edit = el("button", { type: "button", class: "quiet", "data-edit": "" }, "Open in editor");

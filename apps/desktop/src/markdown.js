@@ -32,21 +32,35 @@ function inline(line) {
  * @returns {Block[]}
  */
 export function parseMarkdown(text) {
-  return text
-    .split(/\n\s*\n/)
-    .filter((block) => block.trim())
-    .map((block) => {
-      const lines = block.split("\n");
-      if (lines[0].startsWith("```")) {
-        const body = lines.slice(1);
-        if (body.length && body[body.length - 1].startsWith("```")) body.pop();
-        return /** @type {Block} */ ({ t: "pre", v: body.join("\n") });
-      }
-      if (lines.every((l) => l.startsWith("- "))) {
-        return /** @type {Block} */ ({ t: "ul", items: lines.map((l) => inline(l.slice(2))) });
-      }
-      return /** @type {Block} */ ({ t: "p", lines: lines.map(inline) });
-    });
+  /** @type {Block[]} */
+  const blocks = [];
+  /** @type {string[]} */
+  let para = [];
+  const flush = () => {
+    if (!para.length) return;
+    blocks.push(para.every((l) => l.startsWith("- "))
+      ? { t: "ul", items: para.map((l) => inline(l.slice(2))) }
+      : { t: "p", lines: para.map(inline) });
+    para = [];
+  };
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // A fence runs to its closing fence, blank lines and all.
+    if (line.startsWith("```")) {
+      flush();
+      /** @type {string[]} */
+      const body = [];
+      while (++i < lines.length && !lines[i].startsWith("```")) body.push(lines[i]);
+      blocks.push({ t: "pre", v: body.join("\n") });
+    } else if (!line.trim()) {
+      flush();
+    } else {
+      para.push(line);
+    }
+  }
+  flush();
+  return blocks;
 }
 
 /**

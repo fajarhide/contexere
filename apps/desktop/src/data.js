@@ -159,8 +159,13 @@ export function workspaceList() {
  * @param {string} name
  * @returns {Promise<Note>}
  */
-export function workspaceShow(name) {
-  return runJson(["workspace", "show", name, "--json"]);
+export async function workspaceShow(name) {
+  const n = await runJson(["workspace", "show", name, "--json"]);
+  // The screens read these as lists; a CLI that leaves one out means "none".
+  for (const k of ["agents", "not_sent", "keys", "outputs", "links_in", "links_out"]) n[k] ??= [];
+  n.conflict ??= null;
+  n.body ??= "";
+  return n;
 }
 
 /** @returns {Promise<SyncStatus>} */

@@ -159,7 +159,7 @@ export async function renderVault(view, e) {
   if (!k && returnTo) {
     /** @type {HTMLElement | null} */ (view.querySelector(`[data-key="${CSS.escape(returnTo)}"]`))?.focus();
     returnTo = "";
-  } else if (!view.hidden && (document.activeElement === document.body || !document.activeElement)) {
+  } else if (!view.closest("[hidden]") && (document.activeElement === document.body || !document.activeElement)) {
     /** @type {HTMLElement | null} */ (view.querySelector("[data-title]"))?.focus();
   }
 }

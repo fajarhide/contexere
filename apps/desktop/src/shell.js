@@ -28,6 +28,7 @@ const S = {
   /** @type {Tab[]} */ tabs: [],
   active: -1,
   left: true,
+  right: true,
   /** @type {"left" | "right" | null} */ drawer: null,
   /** @type {"files" | "search"} */ lpane: "files",
   /** @type {"from" | "to" | "agents"} */ rpane: "from",
@@ -140,8 +141,8 @@ function toggleSide(side) {
     S.drawer = S.drawer === side ? null : side;
     render();
     if (S.drawer) refocus(`#${side} button, #${side} input`);
-  } else if (side === "left") {
-    S.left = !S.left;
+  } else {
+    S[side] = !S[side];
     render();
   }
 }
@@ -196,10 +197,14 @@ function renderViews() {
   const id = idOf(t.entry);
   t.shown = id;
   const s = /** @type {Screen} */ (screens.get(keyOf(t.entry)));
-  s.render(t.view, t.entry).catch((err) => {
+  // Each render draws into a fresh box. If the tab moves on before a slow read
+  // returns, the late result lands in a box no longer on the page.
+  const box = el("div");
+  t.view.replaceChildren(box);
+  s.render(box, t.entry).catch((err) => {
     // A failed read is tried again the next time the tab is shown.
     if (t.shown === id) t.shown = null;
-    showError(t.view, err);
+    if (box.isConnected) showError(box, err);
   });
 }
 
@@ -302,13 +307,16 @@ function render() {
   const noteOpen = e?.kind === "note" && !!rightRender;
   shell.classList.toggle("no-left", !S.left);
   // The links and agents sidebar only has something to say about a note.
-  shell.classList.toggle("no-right", !noteOpen);
+  shell.classList.toggle("no-right", !noteOpen || !S.right);
   shell.dataset.drawer = S.drawer ?? "";
   $("scrim").hidden = !S.drawer;
+  // A closed drawer sits off screen; keep it out of the Tab order and the screen reader too.
+  $("left").inert = phone.matches && S.drawer !== "left";
+  $("right").inert = phone.matches && S.drawer !== "right";
   const lt = /** @type {HTMLButtonElement} */ (document.querySelector('[data-toggle="left"]'));
   const rt = /** @type {HTMLButtonElement} */ (document.querySelector('[data-toggle="right"]'));
   lt.setAttribute("aria-expanded", String(phone.matches ? S.drawer === "left" : S.left));
-  rt.setAttribute("aria-expanded", String(phone.matches ? S.drawer === "right" : noteOpen));
+  rt.setAttribute("aria-expanded", String(phone.matches ? S.drawer === "right" : noteOpen && S.right));
   rt.disabled = !noteOpen;
   const on = e ? keyOf(e) : "";
   for (const b of document.querySelectorAll(".ribbon [data-screen]")) {

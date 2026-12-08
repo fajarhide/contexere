@@ -427,6 +427,80 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+// Final review fixes. Each block failed before its fix.
+{
+  // A slow first read of one note must not land over the note opened after it.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.route("**/workspace-show/language.json", async (r) => {
+    await new Promise((res) => setTimeout(res, 1500));
+    await r.continue();
+  });
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`, { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('.file[data-go="language"]');
+  await page.click('.file[data-go="heavy-work-remote"]');
+  await page.waitForTimeout(2000);
+  await expectText(page, `${V} .inline-title`, ["heavy-work-remote"], "race: the later note stays");
+  if ((await page.locator(`${V} .inline-title`).textContent())?.includes("language")) fail("race: a slow read drew over the note opened after it");
+  if (errors.length) fail(`race: console ${errors.join(" | ")}`);
+  await page.close();
+}
+{
+  // Review Focus 3: a note whose optional arrays are missing altogether still renders.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  const n = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/workspace-show/edge-vps.json"), "utf8"));
+  for (const k of ["keys", "not_sent", "outputs", "links_in", "links_out", "conflict", "reads"]) delete n[k];
+  await page.route("**/workspace-show/edge-vps.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(n) }));
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="note"]');
+  await page.locator(".file", { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('[data-folder="memory"]');
+  await page.click('.file[data-go="edge-vps"]');
+  await expectText(page, `${V} .inline-title`, ["edge-vps"], "missing fields: title");
+  await page.click('[data-rpane="to"]');
+  await expectText(page, "#pane-right", ["This note links to no other note."], "missing fields: links");
+  if ((await page.locator(V).textContent())?.includes("answered with an error")) fail("missing fields: the note view shows an error");
+  if (errors.length) fail(`missing fields: console ${errors.join(" | ")}`);
+  await page.close();
+}
+{
+  // The links toggle folds the right sidebar away at desktop width, and back.
+  const { page } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`).waitFor();
+  await page.click('[data-toggle="right"]');
+  if (await page.isVisible("#right")) fail("right toggle: the sidebar did not fold away");
+  await page.click('[data-toggle="right"]');
+  if (!(await page.isVisible("#right"))) fail("right toggle: the sidebar did not come back");
+  // Show as is one choice for every tab: switching tabs never shows a body that disagrees with the select.
+  await page.click('[data-folder="skills"]');
+  await page.click('.file[data-go="deploy-api"]');
+  await page.locator(`${V} .inline-title`, { hasText: "deploy-api" }).waitFor();
+  await page.click('.file[data-go="smoke-checklist"]', { modifiers: ["Control"] });
+  await page.locator(`${V} .inline-title`, { hasText: "smoke-checklist" }).waitFor();
+  await page.selectOption("#showas", "Codex CLI");
+  await page.click('[data-tab-i="0"]');
+  await page.waitForTimeout(300);
+  const sel = await page.inputValue("#showas");
+  const showsCodex = (await page.locator(`${V} .as`).count()) > 0;
+  if ((sel === "Codex CLI") !== showsCodex) fail(`show as: the select says ${sel} but the body ${showsCodex ? "shows Codex" : "shows Source"}`);
+  await page.close();
+}
+{
+  // On a phone a closed drawer is out of the Tab order.
+  const { page } = await open("active", "light", 375);
+  await page.locator(V).getByText("agents here run Contexere").waitFor();
+  if (!(await page.evaluate(() => /** @type {HTMLElement} */ (document.getElementById("left")).inert))) fail("phone: the closed file drawer is still in the Tab order");
+  await page.click('[data-toggle="left"]');
+  if (await page.evaluate(() => /** @type {HTMLElement} */ (document.getElementById("left")).inert)) fail("phone: the open file drawer is inert");
+  await page.close();
+}
+
 // Shell: a ribbon click opens a screen in the open tab, Ctrl+click opens a new tab,
 // tabs close, history goes back and forth, and the file list folds away.
 {
