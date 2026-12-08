@@ -204,7 +204,13 @@ async function expectText(page, selector, parts, label) {
     fail(`${label}: nothing at ${selector}`);
     return;
   }
-  const text = (await page.locator(selector).first().textContent()) ?? "";
+  // Screens read the CLI before they draw, so give the text up to 4 seconds to arrive.
+  let text = "";
+  for (let i = 0; i < 40; i++) {
+    text = (await page.locator(selector).first().textContent()) ?? "";
+    if (parts.every((p) => text.includes(p))) return;
+    await page.waitForTimeout(100);
+  }
   for (const p of parts) if (!text.includes(p)) fail(`${label}: "${p}" missing at ${selector}`);
 }
 
@@ -347,6 +353,66 @@ for (const width of [1024, 375]) {
   const { page } = await open("old", "light", 1024);
   await page.locator(V).getByText("agents here run Contexere").waitFor();
   if ((await page.locator(".status").textContent())?.includes("ync")) fail("status: a sync item shows without the sync command");
+  await page.close();
+}
+
+// Vault: every state, both themes, both widths.
+const vaultStates = { active: "Agents use them by name and never see a value.", empty: "No keys yet", old: "Vault needs a newer Contexere" };
+for (const scheme of ["light", "dark"]) {
+  for (const width of [1024, 375]) {
+    for (const [fixture, text] of Object.entries(vaultStates)) {
+      const { page, errors } = await open(fixture, scheme, width);
+      await page.click('[data-screen="vault"]');
+      await page.locator(V).getByText(text).first().waitFor({ timeout: 4000 }).catch(() => fail(`vault ${fixture} ${scheme} ${width}: no "${text}"`));
+      await noOverflow(page, `vault ${fixture} ${scheme} ${width}`);
+      await shot(page, `vault-${fixture}-${scheme}-${width}`);
+      if (errors.length) fail(`vault ${fixture} ${scheme} ${width}: console ${errors.join(" | ")}`);
+      await page.close();
+    }
+  }
+}
+
+// Vault: the list, one key, back to the list, and a key from a note's Properties.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="vault"]');
+  await expectText(page, V, ["5 keys.", "reached an agent", "backup-bucket is not used by any note", "unlocked", "locked"], "vault list");
+  await page.click(`${V} [data-key="scheduler-token"]`);
+  await expectText(page, `${V} .inline-title`, ["scheduler-token"], "vault key");
+  await expectText(page, V, ["Reached an agent before", "contexere vault set scheduler-token", "Where it unlocks", "edge-vps", "locked, enter the passphrase there once", "value stayed out of context"], "vault key detail");
+  await page.click("[data-key-back]");
+  await page.locator(`${V} [data-key="scheduler-token"]`).waitFor();
+  if ((await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.key)) !== "scheduler-token") fail("vault: All keys did not return focus to the key");
+  await page.click(`${V} [data-key="registry-token"]`);
+  await page.click(`${V} [data-go="deploy-api"]`);
+  await expectText(page, `${V} .inline-title`, ["deploy-api"], "vault used by opens the note");
+  await page.click(`${V} .props [data-key="registry-token"]`);
+  await expectText(page, `${V} .inline-title`, ["registry-token"], "properties key opens the vault");
+  if ((await page.locator(".otab").count()) !== 1) fail("vault: a key opened a second Vault tab");
+  if (errors.length) fail(`vault: console ${errors.join(" | ")}`);
+  await shot(page, "vault-key-light-1024");
+  await page.close();
+}
+
+// Review Focus 1 and 3: a value field the CLI should never print never reaches the
+// page, and a key with no use yet says so.
+{
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  const vault = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/vault-list.json"), "utf8"));
+  vault.keys[0].value = "sk-live-SHOULD-NEVER-RENDER";
+  vault.keys[0].secret = "SHOULD-NEVER-RENDER";
+  vault.keys[0].uses[0].value = "SHOULD-NEVER-RENDER";
+  vault.keys[4].last_use = null;
+  await page.route("**/fixtures/active/vault-list.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(vault) }));
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="vault"]');
+  await expectText(page, V, ["Not used yet"], "vault never used");
+  await page.click(`${V} [data-key="registry-token"]`);
+  await page.locator(`${V} .inline-title`, { hasText: "registry-token" }).waitFor();
+  if ((await page.content()).includes("SHOULD-NEVER-RENDER")) fail("vault: a value field reached the page");
+  if (errors.length) fail(`vault leak: console ${errors.join(" | ")}`);
   await page.close();
 }
 

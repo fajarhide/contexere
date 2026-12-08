@@ -5,6 +5,7 @@ import { workspaceList, workspaceShow, syncStatus, DataError } from "../data.js"
 import { el, prose, showLoading } from "../ui.js";
 import { parseMarkdown } from "../markdown.js";
 import { go, refocus, onReload, refreshStatus } from "../shell.js";
+import { keyButton } from "./vault.js";
 
 /** @typedef {import("../data.js").WorkspaceList} WorkspaceList */
 /** @typedef {import("../data.js").Note} Note */
@@ -174,7 +175,7 @@ function draw(view, n) {
       row("updated", day(n.updated)),
       n.keys.length > 0 && row("keys", ...n.keys.flatMap((k, i) => [
         i ? el("br") : "",
-        el("span", { class: "mono" }, k.name), " ",
+        keyButton(k.name), " ",
         el("span", { class: k.unlocked ? "lock ok" : "lock no" }, k.unlocked ? "unlocked here" : "locked here"),
       ])),
       row("file", el("code", null, n.file)),

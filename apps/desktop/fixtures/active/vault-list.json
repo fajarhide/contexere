@@ -1,0 +1,194 @@
+{
+  "version": "1",
+  "here": "laptop",
+  "keys": [
+    {
+      "name": "registry-token",
+      "note": "Pull and push for the image registry.",
+      "used_by": [
+        "deploy-api"
+      ],
+      "set_at": 1793178000,
+      "unlocked": {
+        "laptop": true,
+        "build-vm": true,
+        "edge-vps": false
+      },
+      "last_use": {
+        "at": 1796738520,
+        "agent": {
+          "id": "claude_code",
+          "name": "Claude Code"
+        },
+        "machine": "build-vm",
+        "how": "run"
+      },
+      "uses_7d": 9,
+      "uses": [
+        {
+          "at": 1796738520,
+          "agent": {
+            "id": "claude_code",
+            "name": "Claude Code"
+          },
+          "machine": "build-vm",
+          "how": "run"
+        },
+        {
+          "at": 1796730420,
+          "agent": {
+            "id": "claude_code",
+            "name": "Claude Code"
+          },
+          "machine": "build-vm",
+          "how": "run"
+        },
+        {
+          "at": 1796383320,
+          "agent": {
+            "id": "codex",
+            "name": "Codex CLI"
+          },
+          "machine": "laptop",
+          "how": "run"
+        }
+      ],
+      "seen": []
+    },
+    {
+      "name": "scheduler-token",
+      "note": "Workspace API token for the social scheduler.",
+      "used_by": [
+        "social-scheduler"
+      ],
+      "set_at": 1791277200,
+      "unlocked": {
+        "laptop": true,
+        "build-vm": true,
+        "edge-vps": false
+      },
+      "last_use": {
+        "at": 1796660460,
+        "agent": {
+          "id": "claude_code",
+          "name": "Claude Code"
+        },
+        "machine": "laptop",
+        "how": "mcp"
+      },
+      "uses_7d": 31,
+      "uses": [
+        {
+          "at": 1796660460,
+          "agent": {
+            "id": "claude_code",
+            "name": "Claude Code"
+          },
+          "machine": "laptop",
+          "how": "mcp"
+        },
+        {
+          "at": 1796660400,
+          "agent": {
+            "id": "claude_code",
+            "name": "Claude Code"
+          },
+          "machine": "laptop",
+          "how": "mcp"
+        }
+      ],
+      "seen": [
+        {
+          "at": 1795078800,
+          "agent": {
+            "id": "codex",
+            "name": "Codex CLI"
+          },
+          "sessions": 2,
+          "how": "printed by a failing curl, before the guard was on"
+        }
+      ]
+    },
+    {
+      "name": "tracker-token",
+      "note": "Posts issue comments as me. Laptop only.",
+      "used_by": [
+        "issue-tracker"
+      ],
+      "set_at": 1795683600,
+      "unlocked": {
+        "laptop": true,
+        "build-vm": false,
+        "edge-vps": false
+      },
+      "last_use": {
+        "at": 1796553600,
+        "agent": {
+          "id": "claude_code",
+          "name": "Claude Code"
+        },
+        "machine": "laptop",
+        "how": "mcp"
+      },
+      "uses_7d": 4,
+      "uses": [],
+      "seen": []
+    },
+    {
+      "name": "package-publish",
+      "note": "Publishes without 2FA prompts and cannot unpublish. Laptop only.",
+      "used_by": [
+        "release-cli"
+      ],
+      "set_at": 1791968400,
+      "unlocked": {
+        "laptop": true,
+        "build-vm": false,
+        "edge-vps": false
+      },
+      "last_use": {
+        "at": 1796029920,
+        "agent": {
+          "id": "claude_code",
+          "name": "Claude Code"
+        },
+        "machine": "laptop",
+        "how": "run"
+      },
+      "uses_7d": 0,
+      "uses": [],
+      "seen": []
+    },
+    {
+      "name": "backup-bucket",
+      "note": "Write access to the backup bucket.",
+      "used_by": [],
+      "set_at": 1787907600,
+      "unlocked": {
+        "laptop": true,
+        "build-vm": true,
+        "edge-vps": true
+      },
+      "last_use": {
+        "at": 1793350800,
+        "agent": {
+          "id": "codex",
+          "name": "Codex CLI"
+        },
+        "machine": "edge-vps",
+        "how": "run"
+      },
+      "uses_7d": 0,
+      "uses": [],
+      "seen": []
+    }
+  ],
+  "guard": {
+    "held_30d": 3,
+    "sessions_30d": 214,
+    "last_held": {
+      "at": 1796484600,
+      "what": "a token pasted in a Codex chat"
+    }
+  }
+}

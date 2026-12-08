@@ -8,6 +8,7 @@ import {
   renderTree, renderNote, noteActions, noteCrumb, workspaceEntry, renderSearch, renderRightPane, switcherNotes,
   statusItems, loadSync,
 } from "./screens/workspace.js";
+import { renderVault, vaultActions } from "./screens/vault.js";
 
 /** @param {string} name @param {(panel: HTMLElement) => Promise<void>} render */
 const screen = (name, render) => ({ render, label: () => name, crumb: () => name });
@@ -21,6 +22,13 @@ registerScreen("note", {
   crumb: noteCrumb,
   actions: noteActions,
   entry: workspaceEntry,
+});
+registerScreen("vault", {
+  render: renderVault,
+  label: (e) => (e.kind === "vault" && e.key) || "Vault",
+  crumb: (e) => (e.kind === "vault" && e.key ? `Vault / ${e.key}` : "Vault"),
+  actions: vaultActions,
+  entry: () => ({ kind: "vault", key: null }),
 });
 setLeft(renderTree);
 setRight(renderRightPane);

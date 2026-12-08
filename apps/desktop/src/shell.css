@@ -335,6 +335,20 @@ button.st:active { background: var(--paper); }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .st.warn .dot { background: var(--warning); }
 
+/* Vault */
+.mono-title { font: 400 28px/1.2 var(--font-mono); }
+.reading .lead { max-width: 40ch; margin-top: 0; }
+.badge { padding: 0 4px; border: 1px solid var(--warning); border-radius: 4px; color: var(--warning); font-size: 12px; white-space: nowrap; }
+.keys-table td { vertical-align: top; }
+.keys-table .wl { display: inline-flex; align-items: center; min-height: 44px; }
+.foot { margin-top: 24px; max-width: 70ch; }
+.linkrow { list-style: none; margin: 0; padding: 0; }
+.linkrow li { border-top: 1px solid var(--rule); font-size: 14px; }
+.linkrow li > .wl, .linkrow li > span { display: inline-flex; align-items: center; min-height: 44px; }
+.keyrow li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.reads { list-style: none; margin: 0; padding: 0; }
+.reads li { display: grid; grid-template-columns: 9em 1fr auto; gap: 2px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+
 /* Sidebar tabs: Files or Search on the left, Linked from, Links to or Agents on the right. */
 .pane-tabs { display: flex; padding: 0 6px; border-bottom: 1px solid var(--rule); background: var(--panel); }
 .pane-tabs button { min-height: 40px; padding: 0 10px; border: 0; background: none; color: var(--ink-soft); font: 600 13px var(--font-body); }
@@ -382,6 +396,8 @@ mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: va
   .folder, .file, .showas select { min-height: 44px; }
   .pane-tabs button, .side-link, .search { min-height: 44px; }
   .flag .pair { grid-template-columns: 1fr; }
+  .reads li { grid-template-columns: 1fr; }
+  .mono-title { font-size: 22px; }
   .inline-title { font-size: 28px; }
   .props dl > div { grid-template-columns: 80px 1fr; }
 }

@@ -45,7 +45,7 @@ export class DataError extends Error {
  *   unlocked: Record<string, boolean>, last_use: KeyUse | null, uses_7d: number, uses: KeyUse[],
  *   seen: {at: number, agent: AgentRef, sessions: number, how: string}[]}} Key
  */
-/** @typedef {{version: string, keys: Key[], guard: {held_30d: number, sessions_30d: number, last_held: {at: number, what: string} | null}}} VaultList */
+/** @typedef {{version: string, here: string, keys: Key[], guard: {held_30d: number, sessions_30d: number, last_held: {at: number, what: string} | null}}} VaultList */
 
 const params = new URLSearchParams(location.search);
 // `?fixture=empty|active|missing|outdated|old|unsynced|slow` picks a state in a browser.
