@@ -64,6 +64,8 @@ code {
   padding: 0 4px;
   overflow-wrap: anywhere;
 }
+/* A short command stays on one line so it can be read and typed as one piece. */
+code.whole { white-space: nowrap; }
 
 .muted { color: var(--ink-soft); }
 
@@ -107,6 +109,20 @@ code {
 }
 .quiet:hover { background: var(--panel); }
 .quiet:active { background: var(--sunk); }
+
+/* A secondary action repeated on every row: a full-size target that does not shout. */
+.link {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: 600 14px var(--font-body);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  text-underline-offset: 3px;
+}
+.link:hover { text-decoration-color: currentColor; }
 
 main {
   max-width: 880px;
@@ -175,20 +191,23 @@ summary { padding: 12px 0; color: var(--ink-soft); }
 summary:hover { color: var(--ink); }
 details p { max-width: 60ch; }
 
-/* The motif: what reached the agent, drawn inside what the command printed. */
+/* The motif: what reached the agent, drawn inside what the command printed.
+   The part kept out is hatched in the accent, so a big saving is what the eye finds,
+   and a command that passed through reads as a plain full bar. */
 .kept {
   position: relative;
-  height: 6px;
+  height: 8px;
   min-width: 80px;
-  border-radius: 3px;
-  background: var(--sunk);
-  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: repeating-linear-gradient(-45deg,
+    color-mix(in srgb, var(--accent) 45%, transparent) 0 2px, transparent 2px 5px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
   overflow: hidden;
 }
 .kept span {
   position: absolute;
   inset: 0 auto 0 0;
-  min-width: 2px;
+  min-width: 3px;
   background: var(--ink-soft);
 }
 
@@ -236,7 +255,7 @@ th[aria-sort="ascending"] .sort, th[aria-sort="descending"] .sort { color: var(-
 .events .what { min-width: 0; }
 .events .cmd { font-family: var(--font-mono); overflow-wrap: anywhere; }
 .events .kept { grid-column: 2; max-width: 320px; }
-.events .quiet { grid-row: 1 / span 2; grid-column: 3; }
+.events .link { grid-row: 1 / span 2; grid-column: 3; }
 
 dialog {
   width: min(760px, calc(100vw - 32px));
@@ -267,7 +286,8 @@ dialog pre {
   .tabs { width: 100%; }
   .tab { flex: 1; }
   .events li { grid-template-columns: 1fr; }
-  .events .kept, .events .quiet { grid-column: 1; grid-row: auto; }
+  .events .kept, .events .link { grid-column: 1; grid-row: auto; }
+  .events .link { justify-self: start; }
   .bar { display: none; }
 }
 
