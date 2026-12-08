@@ -1,7 +1,7 @@
 // @ts-check
 // Workspace: the notes every agent gets, as a file tree and a reading view. Read only;
 // changes happen in an editor or a terminal.
-import { workspaceList, workspaceShow, syncStatus, DataError } from "../data.js";
+import { workspaceList, workspaceShow, syncStatus, openNote, DataError } from "../data.js";
 import { el, prose, showLoading } from "../ui.js";
 import { parseMarkdown } from "../markdown.js";
 import { go, refocus, onReload, refreshStatus } from "../shell.js";
@@ -244,7 +244,18 @@ export function noteActions(e) {
     const view = views.get(name);
     if (view) draw(view, await loadNote(name));
   });
-  return [el("label", { class: "showas" }, el("span", null, "Show as"), select)];
+  const status = el("span", { class: "muted edit-status", role: "status" });
+  const edit = el("button", { type: "button", class: "quiet", "data-edit": "" }, "Open in editor");
+  edit.addEventListener("click", async () => {
+    try {
+      const file = await openNote(name);
+      if (file) status.textContent = `Opened ${file} in your editor.`;
+      else status.textContent = `In the app this opens ${(await loadNote(name)).file} in your editor.`;
+    } catch (err) {
+      status.textContent = `Could not open it: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  });
+  return [el("label", { class: "showas" }, el("span", null, "Show as"), select), edit, status];
 }
 
 /** What the Workspace button in the ribbon opens: the last note read, or the first one. */

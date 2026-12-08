@@ -1,7 +1,7 @@
 // No console window behind the app on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The only calls the window may make: read-only reports (`doctor`, `stats`, today's
@@ -35,6 +35,15 @@ fn note_name_ok(name: &str) -> bool {
         && !name.contains("..")
 }
 
+/// The note file the CLI named, as a real path inside the Workspace root, or None.
+/// It must exist, end in `.md`, and resolve (links followed) under the root, so a
+/// path from the CLI can never point the OS opener anywhere else.
+fn note_path(root: &Path, file: &str) -> Option<PathBuf> {
+    let root = root.canonicalize().ok()?;
+    let path = root.join(file).canonicalize().ok()?;
+    (path.starts_with(&root) && path.is_file() && path.extension().is_some_and(|e| e == "md")).then_some(path)
+}
+
 /// A desktop app on macOS does not inherit the shell's PATH, so the places the
 /// installers use are tried after it.
 fn find_contexere() -> Option<PathBuf> {
@@ -55,6 +64,38 @@ fn find_contexere() -> Option<PathBuf> {
 
 #[tauri::command]
 async fn contexere(args: Vec<String>) -> Result<String, String> {
+    run(args).await
+}
+
+/// Opens a Workspace note in the OS's editor for `.md` files and returns its path in
+/// the Workspace. The page names a note, never a path: the path comes from the CLI
+/// and must resolve inside the Workspace root.
+#[tauri::command]
+async fn open_note(name: String) -> Result<String, String> {
+    if !note_name_ok(&name) {
+        return Err(format!("not a note name: {name:?}"));
+    }
+    let list: serde_json::Value = serde_json::from_str(&run(vec!["workspace".into(), "list".into(), "--json".into()]).await?)
+        .map_err(|e| e.to_string())?;
+    let show: serde_json::Value = serde_json::from_str(&run(vec!["workspace".into(), "show".into(), name, "--json".into()]).await?)
+        .map_err(|e| e.to_string())?;
+    let root = list["root"].as_str().ok_or("the Workspace has no root")?;
+    let file = show["file"].as_str().ok_or("the note has no file")?.to_string();
+    let path = note_path(Path::new(root), &file).ok_or("the note's file is not inside the Workspace")?;
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer.exe"
+    } else {
+        "xdg-open"
+    };
+    // One argument, no shell: the path cannot become a command.
+    Command::new(opener).arg(&path).spawn().map_err(|e| e.to_string())?;
+    Ok(file)
+}
+
+/// Runs one allowed `contexere` call and returns its stdout.
+async fn run(args: Vec<String>) -> Result<String, String> {
     if !allowed(&args) {
         return Err(format!("not a call this app makes: {args:?}"));
     }
@@ -79,14 +120,28 @@ async fn contexere(args: Vec<String>) -> Result<String, String> {
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![contexere])
+        .invoke_handler(tauri::generate_handler![contexere, open_note])
         .run(tauri::generate_context!())
         .expect("the Contexere window could not start");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, note_path};
+
+    #[test]
+    fn a_note_path_stays_inside_the_workspace() {
+        let root = std::env::temp_dir().join("ctx-ws-test");
+        std::fs::create_dir_all(root.join("skills")).unwrap();
+        std::fs::write(root.join("skills/deploy-api.md"), "x").unwrap();
+        std::fs::write(root.join("skills/deploy-api.txt"), "x").unwrap();
+        std::fs::write(std::env::temp_dir().join("outside.md"), "x").unwrap();
+        assert!(note_path(&root, "skills/deploy-api.md").is_some());
+        assert!(note_path(&root, "../outside.md").is_none());
+        assert!(note_path(&root, "skills/deploy-api.txt").is_none());
+        assert!(note_path(&root, "/etc/passwd").is_none());
+        assert!(note_path(&root, "skills/missing.md").is_none());
+    }
 
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()

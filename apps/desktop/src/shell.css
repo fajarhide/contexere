@@ -318,6 +318,9 @@ button.st:active { background: var(--paper); }
 .wl.mono { font-family: var(--font-mono); }
 .wl.missing { color: var(--warning); text-decoration-style: dotted; }
 
+.edit-status { font-size: 13px; max-width: 32ch; }
+.edit-status:empty { display: none; }
+.actions { flex-wrap: wrap; justify-content: flex-end; }
 .showas { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
 .showas select { min-height: 36px; padding: 0 8px; border: 1px solid var(--ink-soft); border-radius: 8px; background: var(--paper); color: var(--ink); font: 400 14px var(--font-body); }
 

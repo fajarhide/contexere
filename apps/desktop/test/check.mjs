@@ -322,6 +322,17 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+// Open in editor: in a browser there is nothing to open, so it says what the app would do.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`).waitFor();
+  await page.click("[data-edit]");
+  await expectText(page, "#viewhead [role=status]", ["In the app this opens instructions/heavy-work-remote.md in your editor."], "open in editor");
+  if (errors.length) fail(`open in editor: console ${errors.join(" | ")}`);
+  await page.close();
+}
+
 // Sync: the status bar carries the sync state, a conflict opens from it, and a
 // Workspace never synced says how to start.
 {

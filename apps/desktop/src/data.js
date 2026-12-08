@@ -167,6 +167,23 @@ export function syncStatus() {
   return runJson(["sync", "status", "--json"]);
 }
 
+/**
+ * Opens a note in the OS editor and returns its path in the Workspace; null in a
+ * plain browser, where there is no editor to hand it to.
+ * @param {string} name
+ * @returns {Promise<string | null>}
+ */
+export async function openNote(name) {
+  if (!inTauri()) return null;
+  // @ts-ignore: injected by the Tauri runtime
+  const { invoke } = window.__TAURI_INTERNALS__;
+  try {
+    return await invoke("open_note", { name });
+  } catch (e) {
+    throw new DataError("failed", String(e));
+  }
+}
+
 /** @returns {Promise<VaultList>} */
 export function vaultList() {
   return runJson(["vault", "list", "--json"]);
