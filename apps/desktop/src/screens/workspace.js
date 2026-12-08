@@ -332,7 +332,7 @@ export function renderRightPane(pane, e, which) {
   loadNote(e.name).then((n) => {
     if (which === "from") { pane.replaceChildren(sideList(n.links_in, "Nothing links here yet.")); return; }
     if (which === "to") { pane.replaceChildren(sideList(n.links_out, "This note links to no other note.")); return; }
-    // "used" means the agent's next action drew on what it read: the read to action number strategy.md asks for.
+    // "used" means the agent's next action drew on what it read, which is how memory reads are judged worth keeping.
     const reads = n.reads ?? [];
     const used = reads.filter((r) => r.used).length;
     pane.replaceChildren(

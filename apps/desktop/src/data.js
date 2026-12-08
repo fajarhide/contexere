@@ -22,7 +22,8 @@ export class DataError extends Error {
 /** @typedef {{periods: Period[], commands: CommandRow[], agents: {agent: string, count: number, savings_pct: number}[]}} Stats */
 /** @typedef {{timestamp: number, command: string, route: string, summary: string, input_bytes: number, output_bytes: number, handle?: string}} TimelineItem */
 
-// The Workspace, sync and vault reads, as fixed in the 2026-12-08 desktop plan.
+// The Workspace, sync and vault reads. The CLI prints exactly these shapes with
+// "version": "1"; times are Unix seconds. No field ever carries a secret value.
 /** @typedef {{id: string, name: string}} AgentRef */
 /** @typedef {{name: string, updated: number, conflict: boolean}} NoteRef */
 /** @typedef {{id: string, label: string, notes: NoteRef[]}} Section */
