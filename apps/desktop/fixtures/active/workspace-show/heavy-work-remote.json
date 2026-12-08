@@ -1,0 +1,55 @@
+{
+  "version": "1",
+  "name": "heavy-work-remote",
+  "section": "instructions",
+  "file": "instructions/heavy-work-remote.md",
+  "updated": 1793696400,
+  "machines": [
+    "laptop"
+  ],
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "Builds, tests and renders run on [[build-vm]], never on the laptop. The laptop writes code, commits and orchestrates.",
+  "links_out": [
+    "build-vm"
+  ],
+  "links_in": [],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/CLAUDE.md  (section)",
+      "text": "## heavy-work-remote\n\nBuilds, tests and renders run on [[build-vm]], never on the laptop. The laptop writes code, commits and orchestrates."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## heavy-work-remote\n\nBuilds, tests and renders run on [[build-vm]], never on the laptop. The laptop writes code, commits and orchestrates."
+    }
+  ],
+  "conflict": null
+}

@@ -196,6 +196,79 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+/** Fails unless every part shows up in the selector's text. */
+async function expectText(page, selector, parts, label) {
+  try {
+    await page.locator(selector).first().waitFor({ timeout: 4000 });
+  } catch {
+    fail(`${label}: nothing at ${selector}`);
+    return;
+  }
+  const text = (await page.locator(selector).first().textContent()) ?? "";
+  for (const p of parts) if (!text.includes(p)) fail(`${label}: "${p}" missing at ${selector}`);
+}
+
+// Workspace: every state of the file list and the note view, both themes, both widths.
+// The ribbon opens the first note: instructions/heavy-work-remote in the fixtures.
+const wsStates = { active: "Builds, tests and renders run on", empty: "No Workspace on this computer yet", old: "Workspace needs a newer Contexere" };
+for (const scheme of ["light", "dark"]) {
+  for (const width of [1024, 375]) {
+    for (const [fixture, text] of Object.entries(wsStates)) {
+      const { page, errors } = await open(fixture, scheme, width);
+      await page.click('[data-screen="note"]');
+      try {
+        await page.locator(V).getByText(text).first().waitFor({ timeout: 4000 });
+      } catch {
+        fail(`workspace ${fixture} ${scheme} ${width}: no "${text}"`);
+      }
+      await noOverflow(page, `workspace ${fixture} ${scheme} ${width}`);
+      await shot(page, `workspace-${fixture}-${scheme}-${width}`);
+      if (errors.length) fail(`workspace ${fixture} ${scheme} ${width}: console ${errors.join(" | ")}`);
+      await page.close();
+    }
+  }
+}
+
+// Workspace: the tree, the note, Show as, links between notes, history.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(".file", { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('[data-folder="skills"]');
+  await page.click('.file[data-go="smoke-checklist"]');
+  await expectText(page, `${V} .inline-title`, ["smoke-checklist"], "workspace tree click");
+  if ((await page.locator('.file[aria-current="page"]').textContent())?.trim() !== "smoke-checklist") fail("workspace: the open note is not marked in the tree");
+  await page.click('.file[data-go="deploy-api"]');
+  await expectText(page, `${V} .props`, ["Claude Code", "Codex CLI", "skills/deploy-api.md", "registry-token", "unlocked here"], "workspace properties");
+  await expectText(page, `${V} .props`, ["Cursor AI and Gemini CLI do not receive it"], "workspace not sent");
+  if (!(await page.locator(`${V} .body code`, { hasText: "api:prev" }).count())) fail("workspace: inline code did not render");
+  // Review Focus 5: Show as Codex, then a note Codex does not get.
+  await page.selectOption("#showas", "Codex CLI");
+  await expectText(page, `${V} .as`, ["~/.codex/AGENTS.md"], "workspace show as");
+  await page.click('[data-folder="skills"]');
+  await page.click('[data-folder="skills"]');
+  await page.click('.file[data-go="release-cli"]');
+  await page.locator(`${V} .inline-title`, { hasText: "release-cli" }).waitFor();
+  if ((await page.inputValue("#showas")) !== "Source") fail("workspace: Show as kept an agent the note is not sent to");
+  // A [[link]] in the body opens that note.
+  await page.click(`${V} .body .wl[data-go="review-before-merge"]`);
+  await expectText(page, `${V} .inline-title`, ["review-before-merge"], "workspace body link");
+  // Review Focus 3: a note without reads, keys or conflict renders.
+  await page.click('[data-folder="memory"]');
+  await page.click('.file[data-go="edge-vps"]');
+  await expectText(page, `${V} .inline-title`, ["edge-vps"], "workspace bare note");
+  // History: back twice returns to release-cli.
+  await page.click("[data-back]");
+  await page.click("[data-back]");
+  await expectText(page, `${V} .inline-title`, ["release-cli"], "workspace history");
+  // Ctrl+click opens a second tab.
+  await page.click('.file[data-go="build-vm"]', { modifiers: ["Control"] });
+  if ((await page.locator(".otab").count()) !== 2) fail("workspace: Ctrl+click did not open a new tab");
+  if (errors.length) fail(`workspace: console ${errors.join(" | ")}`);
+  await shot(page, "workspace-note-light-1024");
+  await page.close();
+}
+
 // Shell: a ribbon click opens a screen in the open tab, Ctrl+click opens a new tab,
 // tabs close, history goes back and forth, and the file list folds away.
 {

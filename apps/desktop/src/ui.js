@@ -76,7 +76,9 @@ export function showError(panel, err) {
             "This app needs Contexere 0.9.0 or newer",
             prose(`Found ${e.message}. Run \`contexere update\`, then check again.`),
           ]
-        : ["Contexere answered with an error", prose(e.message)];
+        : e.kind === "unsupported"
+          ? [`${e.message} needs a newer Contexere`, prose("This Contexere does not have it yet. Run `contexere update`, then check again.")]
+          : ["Contexere answered with an error", prose(e.message)];
   panel.replaceChildren(
     el("div", { class: "state failed", role: "alert" }, el("h3", null, title), el("p", null, body)),
   );

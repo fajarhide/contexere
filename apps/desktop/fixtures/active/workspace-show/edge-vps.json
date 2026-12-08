@@ -1,0 +1,53 @@
+{
+  "version": "1",
+  "name": "edge-vps",
+  "section": "memory",
+  "file": "memory/edge-vps.md",
+  "updated": 1796634000,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "NAT box, no public 80 or 443. Sites arrive through a tunnel into a loopback proxy. Renews monthly on the 14th.",
+  "links_out": [],
+  "links_in": [
+    "handoff-2026-12-07"
+  ],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/projects/<project>/memory/edge-vps.md",
+      "text": "NAT box, no public 80 or 443. Sites arrive through a tunnel into a loopback proxy. Renews monthly on the 14th."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## edge-vps\n\nNAT box, no public 80 or 443. Sites arrive through a tunnel into a loopback proxy. Renews monthly on the 14th."
+    }
+  ],
+  "conflict": null
+}

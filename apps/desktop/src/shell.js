@@ -11,6 +11,7 @@ import { el, showError } from "./ui.js";
  * @property {(e: Entry) => string} label
  * @property {(e: Entry) => string} crumb
  * @property {(e: Entry) => Node[]} [actions]
+ * @property {() => Entry | Promise<Entry>} [entry] what its ribbon button opens, when that is not the screen itself
  */
 /** @typedef {{entry: Entry, back: Entry[], fwd: Entry[], view: HTMLElement, shown: string | null}} Tab */
 
@@ -30,12 +31,17 @@ const S = {
   /** @type {"left" | "right" | null} */ drawer: null,
 };
 
-/** @type {((pane: HTMLElement) => void) | null} */
+/** @type {((pane: HTMLElement, e: Entry | null) => void) | null} */
 let leftRender = null;
 /** @type {((pane: HTMLElement, e: Entry) => void) | null} */
 let rightRender = null;
 /** @type {() => Node[]} */
 let statusItems = () => [];
+/** @type {(() => void)[]} */
+const reloaders = [];
+
+/** Runs before every Check again, so a screen can drop what it read. @param {() => void} cb */
+export function onReload(cb) { reloaders.push(cb); }
 
 /** @param {string} kind @param {Screen} s */
 export function registerScreen(kind, s) {
@@ -44,7 +50,7 @@ export function registerScreen(kind, s) {
   if (b) /** @type {HTMLElement} */ (b).hidden = false;
 }
 
-/** @param {(pane: HTMLElement) => void} render */
+/** @param {(pane: HTMLElement, e: Entry | null) => void} render */
 export function setLeft(render) { leftRender = render; }
 /** @param {(pane: HTMLElement, e: Entry) => void} render */
 export function setRight(render) { rightRender = render; }
@@ -88,7 +94,8 @@ function step(dir) {
   t.entry = e;
   render();
   // Stay on the button while there is more history; at its end the button is disabled.
-  refocus(dir < 0 ? "[data-back]:not(:disabled), #view-title" : "[data-fwd]:not(:disabled), #view-title");
+  refocus(dir < 0 ? "[data-back]:not(:disabled)" : "[data-fwd]:not(:disabled)");
+  if (document.activeElement === document.body) refocus("#view");
 }
 
 /** @param {number} i */
@@ -103,6 +110,7 @@ function closeTab(i) {
 
 /** Everything on screen is read again: every tab renders afresh when it is next shown. */
 export function reload() {
+  for (const cb of reloaders) cb();
   for (const t of S.tabs) t.shown = null;
   render();
 }
@@ -179,7 +187,7 @@ function renderViews() {
 function renderSides() {
   const e = current();
   const left = $("pane-left");
-  if (leftRender) leftRender(left);
+  if (leftRender) leftRender(left, e);
   else if (!left.childNodes.length) left.append(el("p", { class: "pane-msg muted" }, "Workspace notes show up here."));
   const note = e?.kind === "note";
   if (note && rightRender && e) rightRender($("pane-right"), e);
@@ -194,7 +202,8 @@ function renderStatus() {
 function render() {
   const shell = $("shell");
   const e = current();
-  const noteOpen = e?.kind === "note";
+  // The links and agents sidebar opens only for a note, and only once something fills it.
+  const noteOpen = e?.kind === "note" && !!rightRender;
   shell.classList.toggle("no-left", !S.left);
   // The links and agents sidebar only has something to say about a note.
   shell.classList.toggle("no-right", !noteOpen);
@@ -221,7 +230,11 @@ document.addEventListener("click", (ev) => {
   if (!b) return;
   const d = b.dataset;
   const newTab = ev.metaKey || ev.ctrlKey;
-  if (d.screen) go({ kind: "screen", screen: /** @type {any} */ (d.screen) }, { newTab });
+  if (d.screen) {
+    const s = screens.get(d.screen);
+    Promise.resolve(s?.entry ? s.entry() : /** @type {Entry} */ ({ kind: "screen", screen: /** @type {any} */ (d.screen) }))
+      .then((e) => go(e, { newTab }));
+  }
   else if (d.tabI !== undefined) { S.active = Number(d.tabI); render(); refocus(`[data-tab-i="${S.active}"]`); }
   else if (d.closeTab !== undefined) closeTab(Number(d.closeTab));
   else if (d.toggle) toggleSide(/** @type {"left" | "right"} */ (d.toggle));

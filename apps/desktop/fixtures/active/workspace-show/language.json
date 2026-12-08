@@ -1,0 +1,68 @@
+{
+  "version": "1",
+  "name": "language",
+  "section": "instructions",
+  "file": "instructions/language.md",
+  "updated": 1796115600,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "not_sent": [],
+  "body": "Talk to me in Indonesian. Everything that lands in a repo is in English: commits, code comments, PR text and docs.\n\nNo em dashes anywhere. See [[writing-style]].",
+  "links_out": [
+    "writing-style"
+  ],
+  "links_in": [],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/CLAUDE.md  (section)",
+      "text": "## language\n\nTalk to me in Indonesian. Everything that lands in a repo is in English: commits, code comments, PR text and docs.\n\nNo em dashes anywhere. See [[writing-style]]."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## language\n\nTalk to me in Indonesian. Everything that lands in a repo is in English: commits, code comments, PR text and docs.\n\nNo em dashes anywhere. See [[writing-style]]."
+    },
+    {
+      "agent": {
+        "id": "cursor",
+        "name": "Cursor AI"
+      },
+      "file": ".cursor/rules/language.mdc",
+      "text": "---\nalwaysApply: true\n---\nTalk to me in Indonesian. Everything that lands in a repo is in English: commits, code comments, PR text and docs.\n\nNo em dashes anywhere. See [[writing-style]]."
+    },
+    {
+      "agent": {
+        "id": "gemini",
+        "name": "Gemini CLI"
+      },
+      "file": "~/.gemini/GEMINI.md  (section)",
+      "text": "## language\n\nTalk to me in Indonesian. Everything that lands in a repo is in English: commits, code comments, PR text and docs.\n\nNo em dashes anywhere. See [[writing-style]]."
+    }
+  ],
+  "conflict": null
+}

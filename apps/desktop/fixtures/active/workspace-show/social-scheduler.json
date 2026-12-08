@@ -1,0 +1,48 @@
+{
+  "version": "1",
+  "name": "social-scheduler",
+  "section": "mcp",
+  "file": "mcp/social-scheduler.md",
+  "updated": 1795078800,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "HTTP MCP. Publishing cannot be taken back, so every post is shown and confirmed first.",
+  "links_out": [],
+  "links_in": [],
+  "keys": [
+    {
+      "name": "scheduler-token",
+      "unlocked": true
+    }
+  ],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude.json  (mcpServers)",
+      "text": "\"social-scheduler\": { \"command\": \"contexere\", \"args\": [\"mcp\", \"run\", \"social-scheduler\"] }"
+    }
+  ],
+  "conflict": null
+}

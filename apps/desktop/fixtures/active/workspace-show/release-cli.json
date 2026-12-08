@@ -1,0 +1,53 @@
+{
+  "version": "1",
+  "name": "release-cli",
+  "section": "skills",
+  "file": "skills/release-cli.md",
+  "updated": 1796029200,
+  "machines": [
+    "laptop"
+  ],
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "Cut the changelog, bump, wait for CI on every OS, then tag. Ask before every publish: a published version cannot be taken back.\n\nSee [[review-before-merge]].",
+  "links_out": [
+    "review-before-merge"
+  ],
+  "links_in": [],
+  "keys": [
+    {
+      "name": "package-publish",
+      "unlocked": true
+    }
+  ],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/skills/release-cli/SKILL.md",
+      "text": "---\nname: release-cli\ndescription: Cut the changelog, bump, wait for CI on every OS, then tag. Ask before every pub\n---\n\nCut the changelog, bump, wait for CI on every OS, then tag. Ask before every publish: a published version cannot be taken back.\n\nSee [[review-before-merge]]."
+    }
+  ],
+  "conflict": null,
+  "reads": []
+}

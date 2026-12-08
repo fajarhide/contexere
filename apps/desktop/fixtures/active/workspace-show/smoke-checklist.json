@@ -1,0 +1,61 @@
+{
+  "version": "1",
+  "name": "smoke-checklist",
+  "section": "skills",
+  "file": "skills/smoke-checklist.md",
+  "updated": 1796029200,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "- `/health` answers 200.\n- Row counts match the backup.\n- The version endpoint shows the new tag.",
+  "links_out": [],
+  "links_in": [
+    "deploy-api"
+  ],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/skills/smoke-checklist/SKILL.md",
+      "text": "---\nname: smoke-checklist\ndescription: - `/health` answers 200.\n- Row counts match the backup.\n- The version endpoint s\n---\n\n- `/health` answers 200.\n- Row counts match the backup.\n- The version endpoint shows the new tag."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## smoke-checklist\n\n- `/health` answers 200.\n- Row counts match the backup.\n- The version endpoint shows the new tag."
+    },
+    {
+      "agent": {
+        "id": "cursor",
+        "name": "Cursor AI"
+      },
+      "file": ".cursor/rules/smoke-checklist.mdc",
+      "text": "---\nalwaysApply: true\n---\n- `/health` answers 200.\n- Row counts match the backup.\n- The version endpoint shows the new tag."
+    }
+  ],
+  "conflict": null
+}

@@ -1,0 +1,96 @@
+{
+  "version": "1",
+  "initialized": true,
+  "root": "/home/me/.contexere/workspace",
+  "sections": [
+    {
+      "id": "instructions",
+      "label": "Instructions",
+      "notes": [
+        {
+          "name": "heavy-work-remote",
+          "updated": 1793696400,
+          "conflict": false
+        },
+        {
+          "name": "language",
+          "updated": 1796115600,
+          "conflict": false
+        },
+        {
+          "name": "review-before-merge",
+          "updated": 1793005200,
+          "conflict": false
+        },
+        {
+          "name": "writing-style",
+          "updated": 1795856400,
+          "conflict": false
+        }
+      ]
+    },
+    {
+      "id": "skills",
+      "label": "Skills",
+      "notes": [
+        {
+          "name": "deploy-api",
+          "updated": 1796374800,
+          "conflict": false
+        },
+        {
+          "name": "release-cli",
+          "updated": 1796029200,
+          "conflict": false
+        },
+        {
+          "name": "smoke-checklist",
+          "updated": 1796029200,
+          "conflict": false
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "label": "Memory",
+      "notes": [
+        {
+          "name": "handoff-2026-12-07",
+          "updated": 1796634000,
+          "conflict": false
+        },
+        {
+          "name": "edge-vps",
+          "updated": 1796634000,
+          "conflict": false
+        },
+        {
+          "name": "build-vm",
+          "updated": 1796288400,
+          "conflict": true
+        },
+        {
+          "name": "dash-rule-reason",
+          "updated": 1793350800,
+          "conflict": false
+        }
+      ]
+    },
+    {
+      "id": "mcp",
+      "label": "MCP",
+      "notes": [
+        {
+          "name": "issue-tracker",
+          "updated": 1795251600,
+          "conflict": false
+        },
+        {
+          "name": "social-scheduler",
+          "updated": 1795078800,
+          "conflict": false
+        }
+      ]
+    }
+  ]
+}
