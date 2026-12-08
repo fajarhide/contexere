@@ -501,6 +501,69 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+// Greptile review on #1235. Each block failed before its fix.
+{
+  // Show as: a note that does not get the chosen agent falls back on its own, without
+  // resetting the choice for the note that does.
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`, { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('.file[data-go="language"]', { modifiers: ["Control"] });
+  await page.locator(`${V} .inline-title`, { hasText: "language" }).waitFor();
+  await page.selectOption("#showas", "Gemini CLI");
+  await expectText(page, `${V} .as`, ["~/.gemini/GEMINI.md"], "show as: the visible note shows Gemini");
+  if ((await page.inputValue("#showas")) !== "Gemini CLI") fail("show as: the select left Gemini CLI");
+  // Sidebar tabs act as tabs: arrows move and select, only the selected one is in the Tab order.
+  await page.locator('[data-rpane="from"]').focus();
+  await page.keyboard.press("ArrowRight");
+  if ((await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.rpane)) !== "to") fail("sidebar tabs: ArrowRight did not move to Links to");
+  if ((await page.getAttribute('[data-rpane="to"]', "aria-selected")) !== "true") fail("sidebar tabs: ArrowRight did not select Links to");
+  if ((await page.getAttribute('[data-rpane="from"]', "tabindex")) !== "-1") fail("sidebar tabs: an unselected tab is still in the Tab order");
+  await page.locator('[data-lpane="files"]').focus();
+  await page.keyboard.press("ArrowRight");
+  if ((await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.lpane)) !== "search") fail("sidebar tabs: ArrowRight did not move to Search");
+  // Check again runs the open search again instead of leaving old results.
+  await page.click('[data-lpane="search"]');
+  await page.fill("#search", "rollback");
+  await page.locator("#search-results .hit").first().waitFor();
+  await page.evaluate(() => { /** @type {any} */ (document.querySelector("#search-results .hits")).dataset.old = "1"; });
+  await page.click("#refresh");
+  await page.waitForTimeout(800);
+  if (await page.locator("#search-results .hits[data-old]").count()) fail("search: Check again left the old results");
+  if (!(await page.locator("#search-results .hit").count())) fail("search: Check again lost the results");
+  // There is one Vault tab, Ctrl+click or not.
+  await page.click('[data-screen="vault"]', { modifiers: ["Control"] });
+  await page.click('[data-screen="vault"]', { modifiers: ["Control"] });
+  if ((await page.locator(".otab", { hasText: "Vault" }).count()) !== 1) fail("vault: Ctrl+click opened a second Vault tab");
+  if (errors.length) fail(`greptile: console ${errors.join(" | ")}`);
+  await page.close();
+}
+{
+  // A slow note read must not fill the links sidebar after another note opened.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  await page.route("**/workspace-show/deploy-api.json", async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue(); });
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`, { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('[data-rpane="to"]');
+  await page.click('[data-folder="skills"]');
+  await page.click('.file[data-go="deploy-api"]');
+  await page.click('.file[data-go="heavy-work-remote"]');
+  await page.waitForTimeout(2000);
+  if ((await page.locator("#pane-right").textContent())?.includes("smoke-checklist")) fail("sidebar: a slow read filled it with another note's links");
+  await page.close();
+}
+{
+  // Sync that answers after the note is drawn still adds the "Not synced yet" banner.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  await page.route("**/sync-status.json", async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue(); });
+  await page.goto(`${base}?fixture=unsynced`);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`).waitFor();
+  await expectText(page, `${V} .banner`, ["Not synced yet."], "late sync: banner");
+  await page.close();
+}
+
 // Shell: a ribbon click opens a screen in the open tab, Ctrl+click opens a new tab,
 // tabs close, history goes back and forth, and the file list folds away.
 {

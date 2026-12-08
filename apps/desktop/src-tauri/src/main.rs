@@ -132,10 +132,10 @@ mod tests {
     #[test]
     fn a_note_path_stays_inside_the_workspace() {
         let root = std::env::temp_dir().join("ctx-ws-test");
-        std::fs::create_dir_all(root.join("skills")).unwrap();
-        std::fs::write(root.join("skills/deploy-api.md"), "x").unwrap();
-        std::fs::write(root.join("skills/deploy-api.txt"), "x").unwrap();
-        std::fs::write(std::env::temp_dir().join("outside.md"), "x").unwrap();
+        std::fs::create_dir_all(root.join("skills")).expect("create the test Workspace");
+        std::fs::write(root.join("skills/deploy-api.md"), "x").expect("write the note");
+        std::fs::write(root.join("skills/deploy-api.txt"), "x").expect("write the non-note file");
+        std::fs::write(std::env::temp_dir().join("outside.md"), "x").expect("write the file outside the Workspace");
         assert!(note_path(&root, "skills/deploy-api.md").is_some());
         assert!(note_path(&root, "../outside.md").is_none());
         assert!(note_path(&root, "skills/deploy-api.txt").is_none());

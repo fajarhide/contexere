@@ -35,7 +35,25 @@ onReload(() => { listP = null; list = null; notes.clear(); ready.clear(); sync =
 
 /** Reads sync status once, then redraws the status bar. A Contexere without it shows no sync item. */
 export function loadSync() {
-  syncStatus().then((s) => { sync = s; refreshStatus(); }, () => { sync = null; refreshStatus(); });
+  syncStatus().then((s) => { sync = s; refreshStatus(); redrawAll(); }, () => { sync = null; refreshStatus(); });
+}
+
+/** Draws every open note again, for a change that applies to all of them. */
+async function redrawAll() {
+  for (const [name, set] of views) {
+    for (const v of set) {
+      if (!v.isConnected) { set.delete(v); continue; }
+      draw(v, await loadNote(name));
+    }
+  }
+}
+
+/** Forgets note views that are no longer on the page (replaced, closed or reloaded). */
+function pruneViews() {
+  for (const [name, set] of views) {
+    for (const v of set) if (!v.isConnected) set.delete(v);
+    if (!set.size) views.delete(name);
+  }
 }
 
 /** @returns {Promise<WorkspaceList>} */
@@ -71,10 +89,13 @@ function andList(names) {
 /** @param {number} at */
 const day = (at) => new Date(at * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-/** The agent Show as can keep for this note: the one picked, if the note is sent to it. @param {Note} n */
+/**
+ * What Show as means for this note: the agent picked, if the note is sent to it, else
+ * Source. The fallback is per note; the choice itself stays for notes that do get it.
+ * @param {Note} n
+ */
 function effectiveAgent(n) {
-  if (agentShown !== "Source" && !n.agents.some((a) => a.name === agentShown)) agentShown = "Source";
-  return agentShown;
+  return agentShown === "Source" || n.agents.some((a) => a.name === agentShown) ? agentShown : "Source";
 }
 
 /** Opens a note from a click: a new tab with Ctrl, Cmd or the middle button. @param {HTMLElement} b @param {string} name */
@@ -224,6 +245,7 @@ export async function renderNote(view, e) {
   // The tab moved on while the note was read: this box is no longer on the page.
   if (!view.isConnected) return;
   lastNote = n.name;
+  pruneViews();
   if (!views.has(n.name)) views.set(n.name, new Set());
   /** @type {Set<HTMLElement>} */ (views.get(n.name)).add(view);
   draw(view, n);
@@ -243,14 +265,9 @@ export function noteActions(e) {
     select.value = effectiveAgent(n);
   }, () => {});
   // Show as is one choice for the whole window, so every open note follows it.
-  select.addEventListener("change", async () => {
+  select.addEventListener("change", () => {
     agentShown = select.value;
-    for (const [noteName, set] of views) {
-      for (const v of set) {
-        if (!v.isConnected) { set.delete(v); continue; }
-        draw(v, await loadNote(noteName));
-      }
-    }
+    redrawAll();
   });
   const status = el("span", { class: "muted edit-status", role: "status" });
   const edit = el("button", { type: "button", class: "quiet", "data-edit": "" }, "Open in editor");
@@ -330,14 +347,19 @@ function sideList(names, empty) {
       : el("span", { class: "muted" }, `${name} (no note yet)`))));
 }
 
+let rightAsked = 0;
+
 /**
  * @param {HTMLElement} pane
  * @param {Entry} e
  * @param {"from" | "to" | "agents"} which
  */
 export function renderRightPane(pane, e, which) {
+  // Only the latest request may fill the pane; a slower one for an earlier note is dropped.
+  const mine = ++rightAsked;
   if (e.kind !== "note" || !e.name) { pane.replaceChildren(); return; }
   loadNote(e.name).then((n) => {
+    if (mine !== rightAsked) return;
     if (which === "from") { pane.replaceChildren(sideList(n.links_in, "Nothing links here yet.")); return; }
     if (which === "to") { pane.replaceChildren(sideList(n.links_out, "This note links to no other note.")); return; }
     // "used" means the agent's next action drew on what it read, which is how memory reads are judged worth keeping.
@@ -357,7 +379,7 @@ export function renderRightPane(pane, e, which) {
         ]
         : [el("p", { class: "pane-msg muted" }, "No agent has read this note in the last 7 days.")]),
     );
-  }, () => pane.replaceChildren(el("p", { class: "pane-msg muted" }, "This note could not be read.")));
+  }, () => { if (mine === rightAsked) pane.replaceChildren(el("p", { class: "pane-msg muted" }, "This note could not be read.")); });
 }
 
 // ---- Status bar -------------------------------------------------------------

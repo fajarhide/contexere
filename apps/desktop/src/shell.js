@@ -92,7 +92,8 @@ export function refocus(selector) {
  */
 export function go(e, { newTab = false } = {}) {
   const open = S.tabs.findIndex((t) => same(t.entry, e) || (e.kind === "vault" && t.entry.kind === "vault"));
-  if (open >= 0 && !newTab) S.active = open;
+  // There is one Vault tab, so Ctrl or Cmd switches to it instead of opening another.
+  if (open >= 0 && (!newTab || e.kind === "vault")) S.active = open;
   else if (newTab || S.active < 0) {
     S.tabs.push({ entry: e, back: [], fwd: [], view: el("div", { class: "tabview", hidden: "" }), shown: null });
     S.active = S.tabs.length - 1;
@@ -132,6 +133,8 @@ function closeTab(i) {
 export function reload() {
   for (const cb of reloaders) cb();
   for (const t of S.tabs) t.shown = null;
+  // An open search answers again from what was just read, not from the old notes.
+  if (searchRender) searchRender($("search-results"), /** @type {HTMLInputElement} */ ($("search")).value.trim());
   render();
 }
 
@@ -218,13 +221,17 @@ function renderSides() {
 }
 
 function renderPaneTabs() {
-  for (const b of document.querySelectorAll("[data-lpane]")) {
-    const on = /** @type {HTMLElement} */ (b).dataset.lpane === S.lpane;
+  // Only the selected tab of each group is in the Tab order; arrows reach the others.
+  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-lpane]"))) {
+    const on = b.dataset.lpane === S.lpane;
     b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
     $(/** @type {string} */ (b.getAttribute("aria-controls"))).hidden = !on;
   }
-  for (const b of document.querySelectorAll("[data-rpane]")) {
-    b.setAttribute("aria-selected", String(/** @type {HTMLElement} */ (b).dataset.rpane === S.rpane));
+  for (const b of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll("[data-rpane]"))) {
+    const on = b.dataset.rpane === S.rpane;
+    b.setAttribute("aria-selected", String(on));
+    b.tabIndex = on ? 0 : -1;
   }
   $("pane-right").setAttribute("aria-labelledby", `rt-${S.rpane}`);
 }
@@ -361,6 +368,27 @@ document.addEventListener("keydown", (ev) => {
   else if (mod && ev.shiftKey && ev.key.toLowerCase() === "f") { ev.preventDefault(); openSearch(); }
   else if (ev.key === "Escape" && S.drawer && !document.querySelector("dialog[open]")) closeDrawer();
 });
+
+// Sidebar tabs: Left and Right (Home, End) move along the group and select as they go.
+for (const group of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll(".pane-tabs"))) {
+  group.addEventListener("keydown", (ev) => {
+    const tabs = /** @type {HTMLElement[]} */ ([...group.querySelectorAll('[role="tab"]:not([hidden])')]);
+    const i = tabs.indexOf(/** @type {HTMLElement} */ (document.activeElement));
+    if (i < 0) return;
+    const next =
+      ev.key === "ArrowRight" ? tabs[(i + 1) % tabs.length]
+      : ev.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length]
+      : ev.key === "Home" ? tabs[0]
+      : ev.key === "End" ? tabs[tabs.length - 1]
+      : null;
+    if (!next) return;
+    ev.preventDefault();
+    if (next.dataset.lpane) S.lpane = /** @type {"files" | "search"} */ (next.dataset.lpane);
+    if (next.dataset.rpane) S.rpane = /** @type {"from" | "to" | "agents"} */ (next.dataset.rpane);
+    render();
+    next.focus();
+  });
+}
 
 // Arrow keys move along the ribbon, as well as Tab.
 $("ribbon").addEventListener("keydown", (ev) => {
