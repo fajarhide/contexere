@@ -1,0 +1,65 @@
+{
+  "version": "1",
+  "name": "handoff-2026-12-07",
+  "section": "memory",
+  "file": "memory/handoff-2026-12-07.md",
+  "updated": 1796634000,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "The demo shop runs on [[edge-vps]]. Signup mail is not set up yet, so password reset does not work. Next: SMTP and a restore drill.",
+  "links_out": [
+    "edge-vps"
+  ],
+  "links_in": [],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/projects/<project>/memory/handoff-2026-12-07.md",
+      "text": "The demo shop runs on [[edge-vps]]. Signup mail is not set up yet, so password reset does not work. Next: SMTP and a restore drill."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## handoff-2026-12-07\n\nThe demo shop runs on [[edge-vps]]. Signup mail is not set up yet, so password reset does not work. Next: SMTP and a restore drill."
+    }
+  ],
+  "conflict": null,
+  "reads": [
+    {
+      "at": 1796721120,
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "machine": "laptop",
+      "via": "workspace_search \"smtp\"",
+      "used": false
+    }
+  ]
+}

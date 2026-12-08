@@ -1,0 +1,69 @@
+{
+  "version": "1",
+  "name": "writing-style",
+  "section": "instructions",
+  "file": "instructions/writing-style.md",
+  "updated": 1795856400,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "not_sent": [],
+  "body": "Short, plain sentences. Say the thing and stop.\n\n- No restating the question.\n- No hedging that adds nothing.\n- Grep for dashes before anything ships.",
+  "links_out": [],
+  "links_in": [
+    "language",
+    "dash-rule-reason"
+  ],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/CLAUDE.md  (section)",
+      "text": "## writing-style\n\nShort, plain sentences. Say the thing and stop.\n\n- No restating the question.\n- No hedging that adds nothing.\n- Grep for dashes before anything ships."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## writing-style\n\nShort, plain sentences. Say the thing and stop.\n\n- No restating the question.\n- No hedging that adds nothing.\n- Grep for dashes before anything ships."
+    },
+    {
+      "agent": {
+        "id": "cursor",
+        "name": "Cursor AI"
+      },
+      "file": ".cursor/rules/writing-style.mdc",
+      "text": "---\nalwaysApply: true\n---\nShort, plain sentences. Say the thing and stop.\n\n- No restating the question.\n- No hedging that adds nothing.\n- Grep for dashes before anything ships."
+    },
+    {
+      "agent": {
+        "id": "gemini",
+        "name": "Gemini CLI"
+      },
+      "file": "~/.gemini/GEMINI.md  (section)",
+      "text": "## writing-style\n\nShort, plain sentences. Say the thing and stop.\n\n- No restating the question.\n- No hedging that adds nothing.\n- Grep for dashes before anything ships."
+    }
+  ],
+  "conflict": null
+}

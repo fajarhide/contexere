@@ -1,0 +1,61 @@
+{
+  "version": "1",
+  "name": "review-before-merge",
+  "section": "instructions",
+  "file": "instructions/review-before-merge.md",
+  "updated": 1793005200,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "Green CI is not review clean. Read every review comment, verify it against the code, then merge.",
+  "links_out": [],
+  "links_in": [
+    "release-cli"
+  ],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/CLAUDE.md  (section)",
+      "text": "## review-before-merge\n\nGreen CI is not review clean. Read every review comment, verify it against the code, then merge."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## review-before-merge\n\nGreen CI is not review clean. Read every review comment, verify it against the code, then merge."
+    },
+    {
+      "agent": {
+        "id": "cursor",
+        "name": "Cursor AI"
+      },
+      "file": ".cursor/rules/review-before-merge.mdc",
+      "text": "---\nalwaysApply: true\n---\nGreen CI is not review clean. Read every review comment, verify it against the code, then merge."
+    }
+  ],
+  "conflict": null
+}

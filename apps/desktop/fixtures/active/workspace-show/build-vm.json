@@ -1,0 +1,76 @@
+{
+  "version": "1",
+  "name": "build-vm",
+  "section": "memory",
+  "file": "memory/build-vm.md",
+  "updated": 1796288400,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "8 vCPU, 32 GB RAM. Work dirs live under `/work`, which is wiped when the VM stops.",
+  "links_out": [],
+  "links_in": [
+    "heavy-work-remote",
+    "deploy-api"
+  ],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/projects/<project>/memory/build-vm.md",
+      "text": "8 vCPU, 32 GB RAM. Work dirs live under `/work`, which is wiped when the VM stops."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## build-vm\n\n8 vCPU, 32 GB RAM. Work dirs live under `/work`, which is wiped when the VM stops."
+    }
+  ],
+  "conflict": {
+    "mine": {
+      "machine": "laptop",
+      "text": "Work dirs live under `/work`, wiped when the VM stops.\nRoot disk 80 GB, keep 15 GB free."
+    },
+    "theirs": {
+      "machine": "build-vm",
+      "text": "Work dirs live under `/work`, wiped when the VM stops.\nRoot disk 80 GB, 20 GB free after cleanup on Dec 3."
+    },
+    "resolve": "contexere sync resolve build-vm --keep build-vm"
+  },
+  "reads": [
+    {
+      "at": 1796738280,
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "machine": "build-vm",
+      "via": "workspace_get",
+      "used": true
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "version": "1",
+  "state": "conflict",
+  "last_sync": 1796738280,
+  "machines": [
+    {
+      "name": "laptop",
+      "here": true,
+      "last_seen": 1796738280
+    },
+    {
+      "name": "build-vm",
+      "here": false,
+      "last_seen": 1796737560
+    },
+    {
+      "name": "edge-vps",
+      "here": false,
+      "last_seen": 1796464800
+    }
+  ],
+  "conflicts": [
+    "build-vm"
+  ]
+}

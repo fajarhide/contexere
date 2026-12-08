@@ -1,0 +1,66 @@
+{
+  "version": "1",
+  "name": "issue-tracker",
+  "section": "mcp",
+  "file": "mcp/issue-tracker.md",
+  "updated": 1795251600,
+  "machines": [
+    "laptop"
+  ],
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "Command `tracker-mcp --stdio`. Contexere starts it and puts the token into its environment; the agent sees only the name.",
+  "links_out": [],
+  "links_in": [],
+  "keys": [
+    {
+      "name": "tracker-token",
+      "unlocked": true
+    }
+  ],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude.json  (mcpServers)",
+      "text": "\"issue-tracker\": { \"command\": \"contexere\", \"args\": [\"mcp\", \"run\", \"issue-tracker\"] }"
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/config.toml",
+      "text": "[mcp_servers.issue-tracker]\ncommand = \"contexere\"\nargs = [\"mcp\", \"run\", \"issue-tracker\"]"
+    },
+    {
+      "agent": {
+        "id": "cursor",
+        "name": "Cursor AI"
+      },
+      "file": "~/.cursor/mcp.json",
+      "text": "\"issue-tracker\": { \"command\": \"contexere\", \"args\": [\"mcp\", \"run\", \"issue-tracker\"] }"
+    }
+  ],
+  "conflict": null
+}

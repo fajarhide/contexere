@@ -3,7 +3,7 @@ name = "contexere-desktop"
 version = "0.9.2"
 edition = "2024"
 publish = false
-description = "The Contexere desktop app: agents, savings and activity (#1176)"
+description = "The Contexere desktop app: agents, savings, activity, Workspace and Vault (#1176)"
 license = "Apache-2.0"
 
 # Its own workspace, so the root `make ci` never builds a webview.
@@ -14,3 +14,4 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+serde_json = "1"

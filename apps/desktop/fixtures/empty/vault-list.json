@@ -1,0 +1,10 @@
+{
+  "version": "1",
+  "here": "laptop",
+  "keys": [],
+  "guard": {
+    "held_30d": 0,
+    "sessions_30d": 0,
+    "last_held": null
+  }
+}

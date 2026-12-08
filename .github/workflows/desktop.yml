@@ -44,6 +44,9 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Unit tests
+        run: npm run unit
+
       # Every state against the fixtures, both themes, desktop and phone width,
       # and the keyboard path. Fails on a console error or sideways scroll.
       - name: Screens

@@ -6,26 +6,84 @@
   <meta name="color-scheme" content="light dark">
   <title>Contexere</title>
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="shell.css">
   <script type="module" src="app.js"></script>
 </head>
-<body>
-  <header class="top">
-    <h1 class="brand">Contexere</h1>
-    <nav aria-label="Screens">
-      <div class="tabs" role="tablist" aria-label="Screens">
-        <button class="tab" role="tab" id="tab-agents" aria-controls="panel-agents" aria-selected="true" type="button">Agents</button>
-        <button class="tab" role="tab" id="tab-savings" aria-controls="panel-savings" aria-selected="false" tabindex="-1" type="button">Savings</button>
-        <button class="tab" role="tab" id="tab-activity" aria-controls="panel-activity" aria-selected="false" tabindex="-1" type="button">Activity</button>
-      </div>
+<body class="shell-body">
+  <div class="shell" id="shell">
+    <nav class="ribbon" id="ribbon" aria-label="Screens">
+      <button type="button" data-screen="agents" aria-label="Agents" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="9" rx="1.5"/><path d="M7 16.5h6M10 13v3.5"/></svg>
+      </button>
+      <button type="button" data-screen="savings" aria-label="Savings" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16V9M8.5 16V5M13 16v-4M17 16H3"/></svg>
+      </button>
+      <button type="button" data-screen="activity" aria-label="Activity" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h9M3 15h11"/></svg>
+      </button>
+      <button type="button" data-screen="note" aria-label="Workspace" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h5l1.5 2H17v8.5H3z"/></svg>
+      </button>
+      <button type="button" data-screen="vault" aria-label="Vault" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="10" r="3.5"/><path d="M10.5 10H17M14.5 10v2.5M16.5 10v2"/></svg>
+      </button>
+      <span class="ribbon-gap" aria-hidden="true"></span>
+      <button type="button" data-switcher aria-label="Open a note (Ctrl+O)" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5"/><path d="M12 12l4.5 4.5"/></svg>
+      </button>
+      <button type="button" id="refresh" aria-label="Check again">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3"/></svg>
+      </button>
     </nav>
-    <button class="quiet" id="refresh" type="button">Check again</button>
-  </header>
 
-  <main>
-    <section class="panel" role="tabpanel" id="panel-agents" aria-labelledby="tab-agents" tabindex="0"></section>
-    <section class="panel" role="tabpanel" id="panel-savings" aria-labelledby="tab-savings" tabindex="0" hidden></section>
-    <section class="panel" role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" tabindex="0" hidden></section>
-  </main>
+    <aside class="side left" id="left" aria-label="Workspace files">
+      <div class="pane-tabs" role="tablist" aria-label="File list or search">
+        <button type="button" role="tab" id="lt-files" aria-controls="pane-left" aria-selected="true" data-lpane="files">Files</button>
+        <button type="button" role="tab" id="lt-search" aria-controls="pane-search" aria-selected="false" data-lpane="search" hidden>Search</button>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-left" aria-labelledby="lt-files"></div>
+      <div class="pane" role="tabpanel" id="pane-search" aria-labelledby="lt-search" hidden>
+        <label class="find" for="search">Search notes</label>
+        <input class="search" id="search" type="search" placeholder="Name or any word in it" autocomplete="off">
+        <div id="search-results"></div>
+      </div>
+    </aside>
+
+    <main class="center">
+      <h1 class="sr-only">Contexere</h1>
+      <div class="tabbar">
+        <button type="button" class="edge" data-toggle="left" aria-label="Show or hide the file list" aria-controls="left">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M8 4v12"/></svg>
+        </button>
+        <ul class="tabs-open" id="tabs" aria-label="Open tabs"></ul>
+        <button type="button" class="edge" data-toggle="right" aria-label="Show or hide links and agents" aria-controls="right">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M12 4v12"/></svg>
+        </button>
+      </div>
+      <div class="viewhead" id="viewhead"></div>
+      <div class="view" id="view" tabindex="-1"></div>
+    </main>
+
+    <aside class="side right" id="right" aria-label="Links and agents">
+      <div class="pane-tabs" role="tablist" aria-label="Links and agents">
+        <button type="button" role="tab" id="rt-from" aria-controls="pane-right" aria-selected="true" data-rpane="from">Linked from</button>
+        <button type="button" role="tab" id="rt-to" aria-controls="pane-right" aria-selected="false" data-rpane="to">Links to</button>
+        <button type="button" role="tab" id="rt-agents" aria-controls="pane-right" aria-selected="false" data-rpane="agents">Agents</button>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-right" aria-labelledby="rt-from"></div>
+    </aside>
+
+    <button type="button" class="scrim" id="scrim" aria-label="Close the sidebar" hidden></button>
+  </div>
+
+  <footer class="status" id="status" hidden></footer>
+
+  <dialog id="switcher" aria-labelledby="switcher-label">
+    <label id="switcher-label" class="find" for="switcher-input">Open a note</label>
+    <input class="search" id="switcher-input" type="text" role="combobox" aria-expanded="true" aria-controls="switcher-list" aria-autocomplete="list" autocomplete="off" placeholder="Type a name">
+    <ul id="switcher-list" role="listbox" aria-label="Notes"></ul>
+    <p class="muted hint">Up and down to move, Enter to open, Ctrl+Enter for a new tab, Esc to close.</p>
+  </dialog>
 
   <dialog id="original" aria-labelledby="original-title">
     <div class="dialog-head">

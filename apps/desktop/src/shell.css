@@ -1,0 +1,406 @@
+/* The window's frame, laid out like Obsidian's desktop app (owner's choice, 2026-12-08).
+   Colour, type and the shared pieces come from styles.css and DESIGN.md. */
+
+[hidden] { display: none !important; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.shell-body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+/* Four columns: ribbon, file list, the open tab, links and agents. */
+.shell {
+  --lw: 264px;
+  --rw: 288px;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 48px var(--lw) minmax(0, 1fr) var(--rw);
+}
+/* Fixed columns, so a folded sidebar leaves its column empty instead of shifting the rest into it. */
+.ribbon { grid-column: 1; }
+.left { grid-column: 2; }
+.center { grid-column: 3; }
+.right { grid-column: 4; }
+.shell.no-left { --lw: 0px; }
+.shell.no-right { --rw: 0px; }
+.no-left .left, .no-right .right { display: none; }
+
+/* Shades: ribbon, tab bar and status bar on panel, sidebars on sunk, the open tab on
+   paper, so what you read is the plainest surface and everything else frames it. */
+
+/* Ribbon: the screens as icons, named on hover and focus. */
+.ribbon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0;
+  background: var(--panel);
+  border-right: 1px solid var(--rule);
+}
+.ribbon button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-soft);
+}
+.ribbon svg, .edge svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ribbon button:hover { background: var(--sunk); color: var(--ink); }
+.ribbon button:active { background: var(--paper); }
+.ribbon button[aria-pressed="true"] { background: var(--paper); color: var(--accent); }
+.ribbon-gap { flex: 1; }
+.ribbon button::after {
+  content: attr(aria-label);
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 400 12px var(--font-body);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 40;
+}
+.ribbon button:hover::after, .ribbon button:focus-visible::after { opacity: 1; }
+
+/* Sidebars */
+.side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sunk); }
+.left { border-right: 1px solid var(--rule); }
+.right { border-left: 1px solid var(--rule); }
+.pane { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.pane-msg { margin: 8px 6px; font-size: 13px; }
+
+.mini {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-soft);
+  font: 400 13px var(--font-body);
+}
+.mini:hover { background: var(--panel); color: var(--ink); }
+.mini:active { background: var(--paper); }
+.mini:disabled:hover { background: none; color: var(--ink-soft); }
+
+/* The middle: open tabs, the view header, then the open tab's view. */
+.center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); }
+.tabbar { display: flex; align-items: flex-end; gap: 4px; padding: 6px 6px 0; background: var(--panel); border-bottom: 1px solid var(--rule); }
+.edge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 3px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-soft);
+}
+.edge:hover { background: var(--sunk); color: var(--ink); }
+.edge:active { background: var(--paper); }
+.edge:disabled { opacity: 0.4; }
+.edge:disabled:hover { background: none; color: var(--ink-soft); }
+.tabs-open { display: flex; flex: 1; gap: 2px; min-width: 0; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.otab {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 220px;
+  margin-bottom: -1px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+.otab.on { background: var(--paper); border-color: var(--rule); }
+.otab:not(.on):hover { background: var(--sunk); }
+.otab-go {
+  min-height: 34px;
+  min-width: 0;
+  padding: 0 4px 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: 400 13px var(--font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.otab.on .otab-go { color: var(--ink); font-weight: 600; }
+.otab-x {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-soft);
+  font: 400 16px/1 var(--font-body);
+}
+.otab-x:hover { background: var(--sunk); color: var(--ink); }
+.otab-x:active { background: var(--panel); }
+.otab button:focus-visible { outline-offset: -2px; }
+
+.viewhead { display: flex; align-items: center; gap: 8px 12px; min-height: 48px; padding: 6px 16px; }
+.viewhead:empty { display: none; }
+.nav { display: flex; gap: 2px; }
+.icon { width: 32px; padding: 0; font-size: 20px; line-height: 1; }
+.crumb { flex: 1; min-width: 0; margin: 0; font-size: 13px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.actions { display: flex; align-items: center; gap: 8px; }
+.actions .quiet { min-height: 36px; }
+
+.view { flex: 1; min-height: 0; overflow: auto; }
+.view:focus-visible { outline-offset: -2px; }
+.tabview { max-width: 880px; margin: 0 auto; padding: 0 24px 48px; }
+
+/* Status bar, as in Obsidian's bottom right. */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  padding: 0 8px;
+  background: var(--panel);
+  border-top: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.st { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; }
+button.st:hover { background: var(--sunk); color: var(--ink); }
+button.st:active { background: var(--paper); }
+.st.warn { color: var(--warning); }
+.st-gap { flex: 1; }
+
+.scrim { display: none; }
+
+/* Phone: the sidebars become drawers over the view, the ribbon a bottom bar. */
+@media (max-width: 760px) {
+  .shell-body { padding-bottom: 56px; }
+  .shell, .shell.no-left, .shell.no-right { grid-template-columns: minmax(0, 1fr); }
+  .center { grid-column: 1; }
+  .no-left .left, .no-right .right { display: flex; }
+
+  .ribbon {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 15;
+    flex-direction: row;
+    justify-content: space-around;
+    height: 56px;
+    padding: 0 4px;
+    border-right: 0;
+    border-top: 1px solid var(--rule);
+  }
+  .ribbon button { width: 44px; height: 44px; }
+  .ribbon-gap { display: none; }
+  .ribbon button::after { display: none; }
+
+  .side {
+    position: fixed;
+    top: 0;
+    bottom: 56px;
+    z-index: 30;
+    width: min(320px, 86vw);
+    transition: transform 0.2s ease;
+    /* The drawer lies over the view, so it needs a shadow to read as the top layer. */
+    box-shadow: 0 0 24px rgb(0 0 0 / 0.25);
+  }
+  .left { left: 0; transform: translateX(-110%); }
+  .right { right: 0; transform: translateX(110%); }
+  .shell[data-drawer="left"] .left, .shell[data-drawer="right"] .right { transform: none; }
+  .scrim { display: block; position: fixed; inset: 0 0 56px 0; z-index: 25; border: 0; background: rgb(10 12 24 / 0.45); }
+
+  .viewhead { flex-wrap: wrap; padding: 6px 12px; }
+  .crumb { flex: 1 1 0; }
+  .actions { width: 100%; flex-wrap: wrap; }
+  .tabview { padding: 0 16px 40px; }
+  .st.wide { display: none; }
+
+  /* Everything a thumb presses gets 44 px. */
+  .mini, .edge, .otab-go, .st, .actions .quiet { min-height: 44px; }
+  .edge { width: 44px; height: 44px; margin-bottom: 0; }
+  .otab-x { width: 44px; height: 44px; margin-right: 0; }
+  .icon { width: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side { transition: none; }
+}
+
+/* ---- Workspace -------------------------------------------------------------- */
+
+.pane-head { display: flex; justify-content: space-between; align-items: center; padding: 0 0 4px 6px; }
+.pane-head h2 { margin: 0; font: 600 13px var(--font-body); color: var(--ink-soft); }
+
+/* File tree: the Workspace repo's folders, one level deep by design. */
+.tree, .files { list-style: none; margin: 0; padding: 0; }
+.files { margin-left: 14px; padding-left: 6px; border-left: 1px solid var(--rule); }
+.folder, .file {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: 400 14px var(--font-body);
+  text-align: left;
+}
+.folder { font-weight: 600; }
+.folder .chev { width: 1.1em; color: var(--ink-soft); }
+.file { color: var(--ink-soft); }
+.folder:hover, .file:hover { background: var(--panel); color: var(--ink); }
+.folder:active, .file:active { background: var(--paper); }
+/* The open note: an accent tint, which hover (a plain panel shade) never uses. */
+.file[aria-current="page"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-weight: 600; }
+.tag-warn { margin-left: 6px; color: var(--warning); font-size: 12px; font-weight: 400; }
+
+/* The note: a narrower reading measure inside the tab. */
+.reading { max-width: 720px; margin: 0 auto; padding-top: 8px; }
+.inline-title { margin: 8px 0 16px; color: var(--ink); font: 600 34px/1.15 var(--font-title); overflow-wrap: anywhere; }
+.inline-title:focus { outline: none; }
+.inline-title:focus-visible { outline: 2px solid var(--accent); }
+
+/* Properties, as Obsidian shows frontmatter: a quiet key and value table above the text. */
+.props { margin: 0 0 28px; font-size: 14px; }
+.props summary { display: inline-flex; align-items: center; min-height: 32px; padding: 0; font: 600 13px var(--font-body); }
+.props dl { margin: 4px 0 0; padding: 4px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.props dl > div { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 5px 4px; }
+.props dt { color: var(--ink-soft); }
+.props dd { margin: 0; min-width: 0; }
+.chip { display: inline-block; margin: 0 6px 4px 0; padding: 0 8px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--ink); font-size: 13px; }
+.not-sent { display: block; font-size: 13px; }
+.as { margin: 0 0 8px; font-size: 14px; }
+.lock { font-size: 13px; color: var(--ink-soft); }
+.lock.ok { color: var(--accent); }
+.lock.no { color: var(--warning); }
+
+.body { font-size: 16px; line-height: 1.65; }
+.body p { margin: 0 0 14px; }
+.body ul { margin: 0 0 14px; padding-left: 22px; }
+.body li + li { margin-top: 4px; }
+.body pre {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  background: var(--sunk);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* A link between notes, as Obsidian draws [[links]]. */
+.wl { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent); text-underline-offset: 3px; }
+.wl:hover { text-decoration-color: currentColor; text-decoration-thickness: 2px; }
+.wl:active { transform: translateY(1px); }
+.wl.mono { font-family: var(--font-mono); }
+.wl.missing { color: var(--warning); text-decoration-style: dotted; }
+
+.edit-status { font-size: 13px; max-width: 32ch; }
+.edit-status:empty { display: none; }
+.actions { flex-wrap: wrap; justify-content: flex-end; }
+.showas { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
+.showas select { min-height: 36px; padding: 0 8px; border: 1px solid var(--ink-soft); border-radius: 8px; background: var(--paper); color: var(--ink); font: 400 14px var(--font-body); }
+
+/* Above a note: a sync warning, then a conflict. */
+.banner { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 8px; background: var(--panel); font-size: 14px; }
+.card.flag { margin: 0 0 20px; }
+.card.flag h3 { margin: 0 0 10px; font: 600 15px var(--font-body); }
+.warn-card { border-color: var(--warning); }
+.warn-card h3 { color: var(--warning); }
+.flag .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.flag pre { margin: 0; padding: 10px 12px; background: var(--sunk); border: 1px solid var(--rule); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.flag .who { margin: 0 0 6px; font-size: 13px; }
+.flag .fix { margin: 12px 0 6px; font-size: 14px; }
+.flag .call { margin: 0; white-space: pre; overflow-x: auto; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.st.warn .dot { background: var(--warning); }
+
+/* Vault */
+.mono-title { font: 400 28px/1.2 var(--font-mono); }
+.reading .lead { max-width: 40ch; margin-top: 0; }
+.badge { padding: 0 4px; border: 1px solid var(--warning); border-radius: 4px; color: var(--warning); font-size: 12px; white-space: nowrap; }
+.keys-table td { vertical-align: top; }
+.keys-table .wl { display: inline-flex; align-items: center; min-height: 44px; }
+.foot { margin-top: 24px; max-width: 70ch; }
+.linkrow { list-style: none; margin: 0; padding: 0; }
+.linkrow li { border-top: 1px solid var(--rule); font-size: 14px; }
+.linkrow li > .wl, .linkrow li > span { display: inline-flex; align-items: center; min-height: 44px; }
+.keyrow li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.reads { list-style: none; margin: 0; padding: 0; }
+.reads li { display: grid; grid-template-columns: 9em 1fr auto; gap: 2px 14px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+
+/* Sidebar tabs: Files or Search on the left, Linked from, Links to or Agents on the right. */
+.pane-tabs { display: flex; padding: 0 6px; border-bottom: 1px solid var(--rule); background: var(--panel); }
+.pane-tabs button { min-height: 40px; padding: 0 10px; border: 0; background: none; color: var(--ink-soft); font: 600 13px var(--font-body); }
+.pane-tabs button:hover { color: var(--ink); }
+.pane-tabs button:active { background: var(--sunk); }
+.pane-tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+.pane-tabs button:focus-visible { outline-offset: -2px; }
+
+/* Search, with the label above the field so it stays once someone types. */
+.find { display: block; margin: 4px 4px 6px; font: 600 13px var(--font-body); color: var(--ink-soft); }
+.search { width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--ink-soft); border-radius: 8px; background: var(--paper); color: var(--ink); font: 400 14px var(--font-body); }
+.search::placeholder { color: var(--ink-soft); }
+.hits { list-style: none; margin: 0; padding: 0; }
+.hit { display: block; width: 100%; padding: 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); text-align: left; font: 400 14px var(--font-body); }
+.hit:hover { background: var(--panel); }
+.hit:active { background: var(--paper); }
+.hit-name { display: block; font-weight: 600; }
+.hit-snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink-soft); font-size: 13px; }
+mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--ink); border-radius: 2px; }
+
+/* Right sidebar */
+.side-list { list-style: none; margin: 0; padding: 0; }
+.side-link { display: flex; align-items: center; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: 400 14px var(--font-body); text-align: left; }
+.side-link:hover { background: var(--panel); }
+.side-link:active { background: var(--paper); }
+.call { margin: 0 4px 8px; padding: 8px 12px; background: var(--sunk); border: 1px solid var(--rule); border-radius: 6px; font-size: 13px; white-space: pre; overflow-x: auto; }
+.right .call { background: var(--paper); }
+.side-reads { list-style: none; margin: 8px 0 0; padding: 0; }
+.side-reads li { display: grid; gap: 2px; padding: 10px 6px; border-top: 1px solid var(--rule); font-size: 13px; }
+.when { color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.used { font-size: 13px; white-space: nowrap; }
+.used.yes { color: var(--accent); }
+.used.no { color: var(--ink-soft); }
+
+/* Quick switcher, Ctrl or Cmd + O. */
+#switcher { width: min(560px, calc(100vw - 32px)); margin-top: 12vh; }
+#switcher ul { list-style: none; max-height: 50vh; overflow: auto; margin: 8px 0 0; padding: 0; }
+#switcher li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+#switcher li:hover { background: var(--panel); }
+#switcher li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+#switcher li.sw-none { cursor: default; }
+#switcher .hint { margin: 8px 0 0; font-size: 12px; }
+
+@media (max-width: 760px) {
+  .folder, .file, .showas select { min-height: 44px; }
+  .pane-tabs button, .side-link, .search { min-height: 44px; }
+  .flag .pair { grid-template-columns: 1fr; }
+  .reads li { grid-template-columns: 1fr; }
+  .mono-title { font-size: 22px; }
+  .inline-title { font-size: 28px; }
+  .props dl > div { grid-template-columns: 80px 1fr; }
+}

@@ -1,0 +1,68 @@
+{
+  "version": "1",
+  "name": "dash-rule-reason",
+  "section": "memory",
+  "file": "memory/dash-rule-reason.md",
+  "updated": 1793350800,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "not_sent": [],
+  "body": "The dash budget is zero because a budget of one or two kept failing. Linked from [[writing-style]] on purpose.",
+  "links_out": [
+    "writing-style"
+  ],
+  "links_in": [],
+  "keys": [],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/projects/<project>/memory/dash-rule-reason.md",
+      "text": "The dash budget is zero because a budget of one or two kept failing. Linked from [[writing-style]] on purpose."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## dash-rule-reason\n\nThe dash budget is zero because a budget of one or two kept failing. Linked from [[writing-style]] on purpose."
+    },
+    {
+      "agent": {
+        "id": "cursor",
+        "name": "Cursor AI"
+      },
+      "file": ".cursor/rules/dash-rule-reason.mdc",
+      "text": "---\nalwaysApply: true\n---\nThe dash budget is zero because a budget of one or two kept failing. Linked from [[writing-style]] on purpose."
+    },
+    {
+      "agent": {
+        "id": "gemini",
+        "name": "Gemini CLI"
+      },
+      "file": "~/.gemini/GEMINI.md  (section)",
+      "text": "## dash-rule-reason\n\nThe dash budget is zero because a budget of one or two kept failing. Linked from [[writing-style]] on purpose."
+    }
+  ],
+  "conflict": null
+}

@@ -1,0 +1,91 @@
+{
+  "version": "1",
+  "name": "deploy-api",
+  "section": "skills",
+  "file": "skills/deploy-api.md",
+  "updated": 1796374800,
+  "machines": null,
+  "agents": [
+    {
+      "id": "claude_code",
+      "name": "Claude Code"
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI"
+    }
+  ],
+  "not_sent": [
+    {
+      "id": "cursor",
+      "name": "Cursor AI"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini CLI"
+    }
+  ],
+  "body": "Check nothing is in flight first, then build the image on [[build-vm]].\n\n```\npodman build -t api:new .\npodman image exists api:new\n```\n\nTag the old image as `api:prev` so a rollback is one command. Smoke test with [[smoke-checklist]] before switching traffic.",
+  "links_out": [
+    "build-vm",
+    "smoke-checklist"
+  ],
+  "links_in": [],
+  "keys": [
+    {
+      "name": "registry-token",
+      "unlocked": true
+    }
+  ],
+  "outputs": [
+    {
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "file": "~/.claude/skills/deploy-api/SKILL.md",
+      "text": "---\nname: deploy-api\ndescription: Check nothing is in flight first, then build the image on [[build-vm]].\n---\n\nCheck nothing is in flight first, then build the image on [[build-vm]].\n\n```\npodman build -t api:new .\npodman image exists api:new\n```\n\nTag the old image as `api:prev` so a rollback is one command. Smoke test with [[smoke-checklist]] before switching traffic."
+    },
+    {
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "file": "~/.codex/AGENTS.md  (section)",
+      "text": "## deploy-api\n\nCheck nothing is in flight first, then build the image on [[build-vm]].\n\n```\npodman build -t api:new .\npodman image exists api:new\n```\n\nTag the old image as `api:prev` so a rollback is one command. Smoke test with [[smoke-checklist]] before switching traffic."
+    }
+  ],
+  "conflict": null,
+  "reads": [
+    {
+      "at": 1796738460,
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "machine": "build-vm",
+      "via": "workspace_get",
+      "used": true
+    },
+    {
+      "at": 1796383200,
+      "agent": {
+        "id": "codex",
+        "name": "Codex CLI"
+      },
+      "machine": "laptop",
+      "via": "workspace_search \"rollback\"",
+      "used": true
+    },
+    {
+      "at": 1796202300,
+      "agent": {
+        "id": "claude_code",
+        "name": "Claude Code"
+      },
+      "machine": "laptop",
+      "via": "workspace_search \"deploy\"",
+      "used": false
+    }
+  ]
+}

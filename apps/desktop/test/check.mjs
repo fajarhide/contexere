@@ -30,6 +30,8 @@ const base = `http://127.0.0.1:${server.address().port}/src/index.html`;
 const browser = await chromium.launch();
 const failures = [];
 const fail = (msg) => failures.push(msg);
+// The open tab's view. Other tabs keep their view in the page, hidden.
+const V = "#view .tabview:not([hidden])";
 
 /** Opens one state and returns the page plus the console errors it raised. */
 async function open(fixture, scheme, width) {
@@ -62,8 +64,8 @@ for (const scheme of ["light", "dark"]) {
     for (const [fixture, screens] of Object.entries(expect)) {
       const { page, errors } = await open(fixture, scheme, width);
       for (const [screen, text] of Object.entries(screens)) {
-        await page.click(`#tab-${screen}`);
-        const panel = page.locator(`#panel-${screen}`);
+        await page.click(`[data-screen="${screen}"]`);
+        const panel = page.locator(V);
         try {
           await panel.getByText(text).first().waitFor({ timeout: 4000 });
         } catch {
@@ -86,14 +88,17 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
-// Keyboard only: arrows move between screens, the original opens and Escape closes it.
+// Keyboard only: arrows move along the ribbon, Enter opens a screen, the original
+// opens and Escape closes it.
 {
   const { page, errors } = await open("active", "light", 1024);
-  await page.locator("#tab-agents").focus();
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
-  const selected = await page.locator('[role="tab"][aria-selected="true"]').getAttribute("id");
-  if (selected !== "tab-activity") fail(`keyboard: arrows selected ${selected}`);
+  await page.locator('[data-screen="agents"]').focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  const focused = await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.screen);
+  if (focused !== "activity") fail(`keyboard: arrows reached ${focused}`);
+  await page.keyboard.press("Enter");
+  if ((await page.locator('[data-screen="activity"]').getAttribute("aria-pressed")) !== "true") fail("keyboard: Enter did not open Activity");
   const opener = page.getByRole("button", { name: /Show the original output/ }).first();
   await opener.waitFor();
   await opener.focus();
@@ -122,10 +127,10 @@ for (const scheme of ["light", "dark"]) {
   for (const p of real.periods) [p.input_tokens, p.output_tokens] = sizes[p.label];
   await page.route("**/fixtures/active/stats.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(real) }));
   await page.goto(`${base}?fixture=active`);
-  await page.click("#tab-savings");
+  await page.click('[data-screen="savings"]');
   for (const [name, want] of [["Today", "600 tokens"], ["All time", "18,000 tokens"], ["This week", "4,000 tokens"]]) {
     await page.getByRole("button", { name }).click();
-    const lead = await page.locator("#panel-savings .lead").textContent();
+    const lead = await page.locator(`${V} .lead`).textContent();
     if (!lead?.includes(want)) fail(`savings: ${name} shows "${lead}", wanted ${want}`);
     if ((await page.getByRole("button", { name }).getAttribute("aria-pressed")) !== "true") fail(`savings: ${name} did not select`);
   }
@@ -135,11 +140,11 @@ for (const scheme of ["light", "dark"]) {
 
 {
   const { page, errors } = await open("active", "light", 1024);
-  await page.click("#tab-savings");
+  await page.click('[data-screen="savings"]');
 
   // Check again reloads instead of doing nothing.
   await page.click("#refresh");
-  await page.locator("#panel-savings").getByText("kept out of").waitFor();
+  await page.locator(V).getByText("kept out of").waitFor();
   if (errors.length) fail(`keyboard run: console ${errors.join(" | ")}`);
   await page.close();
 }
@@ -157,9 +162,9 @@ for (const scheme of ["light", "dark"]) {
   stats.commands.reverse();
   await page.route("**/fixtures/active/stats.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(stats) }));
   await page.goto(`${base}?fixture=active`);
-  await page.click("#tab-savings");
-  await page.locator("#panel-savings tbody tr").first().waitFor();
-  const order = async () => (await page.locator("#panel-savings tbody tr td:first-child").allTextContents()).join(", ");
+  await page.click('[data-screen="savings"]');
+  await page.locator(`${V} tbody tr`).first().waitFor();
+  const order = async () => (await page.locator(`${V} tbody tr td:first-child`).allTextContents()).join(", ");
   const sortOf = (key) => page.locator(`th[data-sort="${key}"]`).getAttribute("aria-sort");
   const expectOrder = async (label, key, dir, want) => {
     const got = await order();
@@ -188,6 +193,452 @@ for (const scheme of ["light", "dark"]) {
   await expectOrder("Command reversed", "command", "descending", [K, T, B]);
   await shot(page, "savings-sorted-light-1024");
   if (errors.length) fail(`sort: console ${errors.join(" | ")}`);
+  await page.close();
+}
+
+/** Fails unless every part shows up in the selector's text. */
+async function expectText(page, selector, parts, label) {
+  try {
+    await page.locator(selector).first().waitFor({ timeout: 4000 });
+  } catch {
+    fail(`${label}: nothing at ${selector}`);
+    return;
+  }
+  // Screens read the CLI before they draw, so give the text up to 4 seconds to arrive.
+  let text = "";
+  for (let i = 0; i < 40; i++) {
+    text = (await page.locator(selector).first().textContent()) ?? "";
+    if (parts.every((p) => text.includes(p))) return;
+    await page.waitForTimeout(100);
+  }
+  for (const p of parts) if (!text.includes(p)) fail(`${label}: "${p}" missing at ${selector}`);
+}
+
+// Workspace: every state of the file list and the note view, both themes, both widths.
+// The ribbon opens the first note: instructions/heavy-work-remote in the fixtures.
+const wsStates = { active: "Builds, tests and renders run on", empty: "No Workspace on this computer yet", old: "Workspace needs a newer Contexere" };
+for (const scheme of ["light", "dark"]) {
+  for (const width of [1024, 375]) {
+    for (const [fixture, text] of Object.entries(wsStates)) {
+      const { page, errors } = await open(fixture, scheme, width);
+      await page.click('[data-screen="note"]');
+      try {
+        await page.locator(V).getByText(text).first().waitFor({ timeout: 4000 });
+      } catch {
+        fail(`workspace ${fixture} ${scheme} ${width}: no "${text}"`);
+      }
+      await noOverflow(page, `workspace ${fixture} ${scheme} ${width}`);
+      await shot(page, `workspace-${fixture}-${scheme}-${width}`);
+      if (errors.length) fail(`workspace ${fixture} ${scheme} ${width}: console ${errors.join(" | ")}`);
+      await page.close();
+    }
+  }
+}
+
+// Workspace: the tree, the note, Show as, links between notes, history.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(".file", { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('[data-folder="skills"]');
+  await page.click('.file[data-go="smoke-checklist"]');
+  await expectText(page, `${V} .inline-title`, ["smoke-checklist"], "workspace tree click");
+  if ((await page.locator('.file[aria-current="page"]').textContent())?.trim() !== "smoke-checklist") fail("workspace: the open note is not marked in the tree");
+  await page.click('.file[data-go="deploy-api"]');
+  await expectText(page, `${V} .props`, ["Claude Code", "Codex CLI", "skills/deploy-api.md", "registry-token", "unlocked here"], "workspace properties");
+  await expectText(page, `${V} .props`, ["Cursor AI and Gemini CLI do not receive it"], "workspace not sent");
+  if (!(await page.locator(`${V} .body code`, { hasText: "api:prev" }).count())) fail("workspace: inline code did not render");
+  // Review Focus 5: Show as Codex, then a note Codex does not get.
+  await page.selectOption("#showas", "Codex CLI");
+  await expectText(page, `${V} .as`, ["~/.codex/AGENTS.md"], "workspace show as");
+  await page.click('[data-folder="skills"]');
+  await page.click('[data-folder="skills"]');
+  await page.click('.file[data-go="release-cli"]');
+  await page.locator(`${V} .inline-title`, { hasText: "release-cli" }).waitFor();
+  if ((await page.inputValue("#showas")) !== "Source") fail("workspace: Show as kept an agent the note is not sent to");
+  // A [[link]] in the body opens that note.
+  await page.click(`${V} .body .wl[data-go="review-before-merge"]`);
+  await expectText(page, `${V} .inline-title`, ["review-before-merge"], "workspace body link");
+  // Review Focus 3: a note without reads, keys or conflict renders.
+  await page.click('[data-folder="memory"]');
+  await page.click('.file[data-go="edge-vps"]');
+  await expectText(page, `${V} .inline-title`, ["edge-vps"], "workspace bare note");
+  // History: back twice returns to release-cli.
+  await page.click("[data-back]");
+  await page.click("[data-back]");
+  await expectText(page, `${V} .inline-title`, ["release-cli"], "workspace history");
+  // Ctrl+click opens a second tab.
+  await page.click('.file[data-go="build-vm"]', { modifiers: ["Control"] });
+  if ((await page.locator(".otab").count()) !== 2) fail("workspace: Ctrl+click did not open a new tab");
+  if (errors.length) fail(`workspace: console ${errors.join(" | ")}`);
+  await shot(page, "workspace-note-light-1024");
+  await page.close();
+}
+
+// Workspace: search, the quick switcher and the links and agents sidebar.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`).waitFor();
+  await page.click('[data-lpane="search"]');
+  if ((await page.evaluate(() => document.activeElement?.id)) !== "search") fail("search: the Search tab did not focus the field");
+  await page.fill("#search", "rollback");
+  // Search reads every note first, so wait for the result, not just the box.
+  await expectText(page, "#search-results .hit", ["deploy-api"], "search hit");
+  if (!(await page.locator("#search-results .hit mark", { hasText: "rollback" }).count())) fail("search: the match is not marked");
+  await page.fill("#search", "zzzz");
+  await page.locator("#search-results").getByText("Nothing matches").waitFor({ timeout: 4000 }).catch(() => fail("search: no answer for a miss"));
+  await page.click('[data-lpane="files"]');
+  await page.keyboard.press("Control+Shift+F");
+  if ((await page.evaluate(() => document.activeElement?.id)) !== "search") fail("search: Ctrl+Shift+F did not focus the field");
+  // Quick switcher: type, Enter opens; Escape closes.
+  await page.keyboard.press("Control+o");
+  await page.keyboard.type("edge");
+  await page.keyboard.press("Enter");
+  await expectText(page, `${V} .inline-title`, ["edge-vps"], "switcher open");
+  await page.keyboard.press("Control+o");
+  await page.keyboard.press("Escape");
+  if (await page.locator("#switcher[open]").count()) fail("switcher: Escape did not close it");
+  await page.click("[data-switcher]");
+  await page.keyboard.type("zzzz");
+  await expectText(page, "#switcher-list", ["No note with that name"], "switcher miss");
+  await page.keyboard.press("Escape");
+  // The right sidebar: on with a note, Agents pane shows the call; a note no agent read says so.
+  if (await page.locator('[data-toggle="right"]').isDisabled()) fail("right: the links toggle is off with a note open");
+  await page.click('[data-rpane="agents"]');
+  await expectText(page, "#pane-right", ['contexere_workspace_get {"name": "edge-vps"}', "No agent has read this note in the last 7 days."], "right agents");
+  await page.keyboard.press("Control+o");
+  await page.keyboard.type("deploy");
+  await page.keyboard.press("Enter");
+  await expectText(page, "#pane-right", ["2 of 3 reads led to an action in the last 7 days.", "Codex CLI"], "right agents reads");
+  await page.click('[data-rpane="from"]');
+  await expectText(page, "#pane-right", ["Nothing links here yet."], "right linked from");
+  await page.click('[data-rpane="to"]');
+  await expectText(page, "#pane-right", ["build-vm", "smoke-checklist"], "right links to");
+  await page.click('#pane-right [data-go="build-vm"]');
+  await expectText(page, `${V} .inline-title`, ["build-vm"], "right link opens");
+  if (errors.length) fail(`search and links: console ${errors.join(" | ")}`);
+  await shot(page, "workspace-links-light-1024");
+  await page.close();
+}
+
+// Open in editor: in a browser there is nothing to open, so it says what the app would do.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`).waitFor();
+  await page.click("[data-edit]");
+  await expectText(page, "#viewhead [role=status]", ["In the app this opens instructions/heavy-work-remote.md in your editor."], "open in editor");
+  if (errors.length) fail(`open in editor: console ${errors.join(" | ")}`);
+  await page.close();
+}
+
+// Sync: the status bar carries the sync state, a conflict opens from it, and a
+// Workspace never synced says how to start.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await expectText(page, ".status .st.warn", ["1 note changed on two machines"], "status conflict");
+  await expectText(page, ".status", ["3 machines"], "status machines");
+  await page.click(".status [data-go]");
+  await expectText(page, `${V} .card.flag`, ["Changed on two machines. Nothing was overwritten.", "laptop (this one)", "contexere sync resolve build-vm --keep build-vm"], "conflict block");
+  await expectText(page, ".status", ["2 backlinks", "17 words"], "status note counts");
+  if (errors.length) fail(`sync: console ${errors.join(" | ")}`);
+  await shot(page, "sync-conflict-light-1024");
+  await page.close();
+}
+for (const width of [1024, 375]) {
+  const { page, errors } = await open("unsynced", "dark", width);
+  await expectText(page, ".status", ["Not synced yet"], `unsynced status ${width}`);
+  await page.click('[data-screen="note"]');
+  await expectText(page, `${V} .banner`, ["Not synced yet.", "Run contexere sync"], `unsynced banner ${width}`);
+  await noOverflow(page, `unsynced ${width}`);
+  // The view scrolls on its own, so check it too: a long path must wrap, not run off.
+  const inner = await page.evaluate(() => { const v = /** @type {HTMLElement} */ (document.getElementById("view")); return v.scrollWidth - v.clientWidth; });
+  if (inner > 0) fail(`unsynced ${width}: the view scrolls sideways by ${inner}px`);
+  if (errors.length) fail(`unsynced: console ${errors.join(" | ")}`);
+  await shot(page, `sync-unsynced-dark-${width}`);
+  await page.close();
+}
+{
+  // A Contexere without sync leaves the sync item out instead of guessing.
+  const { page } = await open("old", "light", 1024);
+  await page.locator(V).getByText("agents here run Contexere").waitFor();
+  if ((await page.locator(".status").textContent())?.includes("ync")) fail("status: a sync item shows without the sync command");
+  await page.close();
+}
+
+// Vault: every state, both themes, both widths.
+const vaultStates = { active: "Agents use them by name and never see a value.", empty: "No keys yet", old: "Vault needs a newer Contexere" };
+for (const scheme of ["light", "dark"]) {
+  for (const width of [1024, 375]) {
+    for (const [fixture, text] of Object.entries(vaultStates)) {
+      const { page, errors } = await open(fixture, scheme, width);
+      await page.click('[data-screen="vault"]');
+      await page.locator(V).getByText(text).first().waitFor({ timeout: 4000 }).catch(() => fail(`vault ${fixture} ${scheme} ${width}: no "${text}"`));
+      await noOverflow(page, `vault ${fixture} ${scheme} ${width}`);
+      await shot(page, `vault-${fixture}-${scheme}-${width}`);
+      if (errors.length) fail(`vault ${fixture} ${scheme} ${width}: console ${errors.join(" | ")}`);
+      await page.close();
+    }
+  }
+}
+
+// Vault: the list, one key, back to the list, and a key from a note's Properties.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="vault"]');
+  await expectText(page, V, ["5 keys.", "reached an agent", "backup-bucket is not used by any note", "unlocked", "locked"], "vault list");
+  await page.click(`${V} [data-key="scheduler-token"]`);
+  await expectText(page, `${V} .inline-title`, ["scheduler-token"], "vault key");
+  await expectText(page, V, ["Reached an agent before", "contexere vault set scheduler-token", "Where it unlocks", "edge-vps", "locked, enter the passphrase there once", "value stayed out of context"], "vault key detail");
+  await page.click("[data-key-back]");
+  await page.locator(`${V} [data-key="scheduler-token"]`).waitFor();
+  if ((await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.key)) !== "scheduler-token") fail("vault: All keys did not return focus to the key");
+  await page.click(`${V} [data-key="registry-token"]`);
+  await page.click(`${V} [data-go="deploy-api"]`);
+  await expectText(page, `${V} .inline-title`, ["deploy-api"], "vault used by opens the note");
+  await page.click(`${V} .props [data-key="registry-token"]`);
+  await expectText(page, `${V} .inline-title`, ["registry-token"], "properties key opens the vault");
+  if ((await page.locator(".otab").count()) !== 1) fail("vault: a key opened a second Vault tab");
+  if (errors.length) fail(`vault: console ${errors.join(" | ")}`);
+  await shot(page, "vault-key-light-1024");
+  await page.close();
+}
+
+// Review Focus 1 and 3: a value field the CLI should never print never reaches the
+// page, and a key with no use yet says so.
+{
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  const vault = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/vault-list.json"), "utf8"));
+  vault.keys[0].value = "sk-live-SHOULD-NEVER-RENDER";
+  vault.keys[0].secret = "SHOULD-NEVER-RENDER";
+  vault.keys[0].uses[0].value = "SHOULD-NEVER-RENDER";
+  vault.keys[4].last_use = null;
+  await page.route("**/fixtures/active/vault-list.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(vault) }));
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="vault"]');
+  await expectText(page, V, ["Not used yet"], "vault never used");
+  await page.click(`${V} [data-key="registry-token"]`);
+  await page.locator(`${V} .inline-title`, { hasText: "registry-token" }).waitFor();
+  if ((await page.content()).includes("SHOULD-NEVER-RENDER")) fail("vault: a value field reached the page");
+  if (errors.length) fail(`vault leak: console ${errors.join(" | ")}`);
+  await page.close();
+}
+
+// Final review fixes. Each block failed before its fix.
+{
+  // A slow first read of one note must not land over the note opened after it.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.route("**/workspace-show/language.json", async (r) => {
+    await new Promise((res) => setTimeout(res, 1500));
+    await r.continue();
+  });
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`, { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('.file[data-go="language"]');
+  await page.click('.file[data-go="heavy-work-remote"]');
+  await page.waitForTimeout(2000);
+  await expectText(page, `${V} .inline-title`, ["heavy-work-remote"], "race: the later note stays");
+  if ((await page.locator(`${V} .inline-title`).textContent())?.includes("language")) fail("race: a slow read drew over the note opened after it");
+  if (errors.length) fail(`race: console ${errors.join(" | ")}`);
+  await page.close();
+}
+{
+  // Review Focus 3: a note whose optional arrays are missing altogether still renders.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  const n = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/workspace-show/edge-vps.json"), "utf8"));
+  for (const k of ["keys", "not_sent", "outputs", "links_in", "links_out", "conflict", "reads"]) delete n[k];
+  await page.route("**/workspace-show/edge-vps.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(n) }));
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="note"]');
+  await page.locator(".file", { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('[data-folder="memory"]');
+  await page.click('.file[data-go="edge-vps"]');
+  await expectText(page, `${V} .inline-title`, ["edge-vps"], "missing fields: title");
+  await page.click('[data-rpane="to"]');
+  await expectText(page, "#pane-right", ["This note links to no other note."], "missing fields: links");
+  if ((await page.locator(V).textContent())?.includes("answered with an error")) fail("missing fields: the note view shows an error");
+  if (errors.length) fail(`missing fields: console ${errors.join(" | ")}`);
+  await page.close();
+}
+{
+  // The links toggle folds the right sidebar away at desktop width, and back.
+  const { page } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`).waitFor();
+  await page.click('[data-toggle="right"]');
+  if (await page.isVisible("#right")) fail("right toggle: the sidebar did not fold away");
+  await page.click('[data-toggle="right"]');
+  if (!(await page.isVisible("#right"))) fail("right toggle: the sidebar did not come back");
+  // Show as is one choice for every tab: switching tabs never shows a body that disagrees with the select.
+  await page.click('[data-folder="skills"]');
+  await page.click('.file[data-go="deploy-api"]');
+  await page.locator(`${V} .inline-title`, { hasText: "deploy-api" }).waitFor();
+  await page.click('.file[data-go="smoke-checklist"]', { modifiers: ["Control"] });
+  await page.locator(`${V} .inline-title`, { hasText: "smoke-checklist" }).waitFor();
+  await page.selectOption("#showas", "Codex CLI");
+  await page.click('[data-tab-i="0"]');
+  await page.waitForTimeout(300);
+  const sel = await page.inputValue("#showas");
+  const showsCodex = (await page.locator(`${V} .as`).count()) > 0;
+  if ((sel === "Codex CLI") !== showsCodex) fail(`show as: the select says ${sel} but the body ${showsCodex ? "shows Codex" : "shows Source"}`);
+  await page.close();
+}
+{
+  // On a phone a closed drawer is out of the Tab order.
+  const { page } = await open("active", "light", 375);
+  await page.locator(V).getByText("agents here run Contexere").waitFor();
+  if (!(await page.evaluate(() => /** @type {HTMLElement} */ (document.getElementById("left")).inert))) fail("phone: the closed file drawer is still in the Tab order");
+  await page.click('[data-toggle="left"]');
+  if (await page.evaluate(() => /** @type {HTMLElement} */ (document.getElementById("left")).inert)) fail("phone: the open file drawer is inert");
+  await page.close();
+}
+
+// Greptile review on #1235. Each block failed before its fix.
+{
+  // Show as: a note that does not get the chosen agent falls back on its own, without
+  // resetting the choice for the note that does.
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`, { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('.file[data-go="language"]', { modifiers: ["Control"] });
+  await page.locator(`${V} .inline-title`, { hasText: "language" }).waitFor();
+  await page.selectOption("#showas", "Gemini CLI");
+  await expectText(page, `${V} .as`, ["~/.gemini/GEMINI.md"], "show as: the visible note shows Gemini");
+  if ((await page.inputValue("#showas")) !== "Gemini CLI") fail("show as: the select left Gemini CLI");
+  // Sidebar tabs act as tabs: arrows move and select, only the selected one is in the Tab order.
+  await page.locator('[data-rpane="from"]').focus();
+  await page.keyboard.press("ArrowRight");
+  if ((await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.rpane)) !== "to") fail("sidebar tabs: ArrowRight did not move to Links to");
+  if ((await page.getAttribute('[data-rpane="to"]', "aria-selected")) !== "true") fail("sidebar tabs: ArrowRight did not select Links to");
+  if ((await page.getAttribute('[data-rpane="from"]', "tabindex")) !== "-1") fail("sidebar tabs: an unselected tab is still in the Tab order");
+  await page.locator('[data-lpane="files"]').focus();
+  await page.keyboard.press("ArrowRight");
+  if ((await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.lpane)) !== "search") fail("sidebar tabs: ArrowRight did not move to Search");
+  // Check again runs the open search again instead of leaving old results.
+  await page.click('[data-lpane="search"]');
+  await page.fill("#search", "rollback");
+  await page.locator("#search-results .hit").first().waitFor();
+  await page.evaluate(() => { /** @type {any} */ (document.querySelector("#search-results .hits")).dataset.old = "1"; });
+  await page.click("#refresh");
+  await page.waitForTimeout(800);
+  if (await page.locator("#search-results .hits[data-old]").count()) fail("search: Check again left the old results");
+  if (!(await page.locator("#search-results .hit").count())) fail("search: Check again lost the results");
+  // There is one Vault tab, Ctrl+click or not.
+  await page.click('[data-screen="vault"]', { modifiers: ["Control"] });
+  await page.click('[data-screen="vault"]', { modifiers: ["Control"] });
+  if ((await page.locator(".otab", { hasText: "Vault" }).count()) !== 1) fail("vault: Ctrl+click opened a second Vault tab");
+  if (errors.length) fail(`greptile: console ${errors.join(" | ")}`);
+  await page.close();
+}
+{
+  // A slow note read must not fill the links sidebar after another note opened.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  await page.route("**/workspace-show/deploy-api.json", async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue(); });
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`, { hasText: "heavy-work-remote" }).waitFor();
+  await page.click('[data-rpane="to"]');
+  await page.click('[data-folder="skills"]');
+  await page.click('.file[data-go="deploy-api"]');
+  await page.click('.file[data-go="heavy-work-remote"]');
+  await page.waitForTimeout(2000);
+  if ((await page.locator("#pane-right").textContent())?.includes("smoke-checklist")) fail("sidebar: a slow read filled it with another note's links");
+  await page.close();
+}
+{
+  // Sync that answers after the note is drawn still adds the "Not synced yet" banner.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  await page.route("**/sync-status.json", async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue(); });
+  await page.goto(`${base}?fixture=unsynced`);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`).waitFor();
+  await expectText(page, `${V} .banner`, ["Not synced yet."], "late sync: banner");
+  await page.close();
+}
+
+{
+  // A read started before Check again must not overwrite what Check again read.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const fresh = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/workspace-list.json"), "utf8"));
+  const stale = JSON.parse(JSON.stringify(fresh));
+  for (const s of stale.sections) if (s.id === "memory") s.notes = [];
+  let asked = 0;
+  await page.route("**/workspace-list.json", async (r) => {
+    asked++;
+    if (asked === 1) {
+      await new Promise((res) => setTimeout(res, 1500));
+      await r.fulfill({ contentType: "application/json", body: JSON.stringify(stale) });
+    } else {
+      await r.fulfill({ contentType: "application/json", body: JSON.stringify(fresh) });
+    }
+  });
+  await page.goto(`${base}?fixture=active`);
+  await page.click("#refresh");
+  await page.waitForTimeout(2500);
+  await page.click('[data-screen="savings"]');
+  await page.click('[data-folder="memory"]');
+  if (!(await page.locator('.file[data-go="edge-vps"]').count())) fail("refresh: a read from before Check again overwrote the fresh file list");
+  await page.close();
+}
+
+// Shell: a ribbon click opens a screen in the open tab, Ctrl+click opens a new tab,
+// tabs close, history goes back and forth, and the file list folds away.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.locator(V).getByText("agents here run Contexere").waitFor();
+  await page.click('[data-screen="savings"]', { modifiers: ["Control"] });
+  if ((await page.locator(".otab").count()) !== 2) fail("shell: Ctrl+click did not open a second tab");
+  await page.locator(V).getByText("kept out of").waitFor();
+  await page.click("[data-close-tab='1']");
+  if ((await page.locator(".otab").count()) !== 1) fail("shell: closing a tab did not remove it");
+  await page.click('[data-screen="activity"]');
+  await page.locator(V).getByText("commands today came back shorter").waitFor();
+  await page.click("[data-back]");
+  await page.locator(V).getByText("agents here run Contexere").waitFor({ timeout: 4000 }).catch(() => fail("shell: Back did not return to Agents"));
+  await page.click("[data-fwd]");
+  await page.locator(V).getByText("commands today came back shorter").waitFor({ timeout: 4000 }).catch(() => fail("shell: Forward did not return to Activity"));
+  await page.click('[data-toggle="left"]');
+  if (await page.isVisible("#left")) fail("shell: the file list did not fold away");
+  if (!(await page.locator('[data-toggle="right"]').isDisabled())) fail("shell: the links toggle is live with no note open");
+  if (errors.length) fail(`shell: console ${errors.join(" | ")}`);
+  await shot(page, "shell-light-1024");
+  await page.close();
+}
+
+// Phone: twelve tabs scroll inside the tab bar, the file list is a drawer, and
+// every control a thumb presses is at least 44 px.
+{
+  const { page, errors } = await open("active", "dark", 375);
+  await page.locator(V).getByText("agents here run Contexere").waitFor();
+  for (let i = 0; i < 12; i++) await page.click('[data-screen="activity"]', { modifiers: ["Control"] });
+  await noOverflow(page, "shell twelve tabs 375");
+  const inView = await page.evaluate(() => {
+    const t = /** @type {Element} */ (document.querySelector(".otab.on")).getBoundingClientRect();
+    const bar = /** @type {Element} */ (document.getElementById("tabs")).getBoundingClientRect();
+    return t.left >= bar.left - 1 && t.right <= bar.right + 1;
+  });
+  if (!inView) fail("phone: the open tab is scrolled out of the tab bar");
+  await page.click('[data-toggle="left"]');
+  if ((await page.evaluate(() => document.getElementById("shell")?.dataset.drawer)) !== "left") fail("phone: the file drawer did not open");
+  await page.keyboard.press("Escape");
+  if ((await page.evaluate(() => document.getElementById("shell")?.dataset.drawer)) !== "") fail("phone: Escape did not close the drawer");
+  const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input")]
+    .filter((b) => {
+      const r = b.getBoundingClientRect();
+      return r.width && r.height < 44 && r.right > 0 && r.left < innerWidth && !b.closest("dialog, .body, .props dd, td");
+    })
+    .map((b) => `${b.className}:${(b.textContent || b.getAttribute("aria-label") || "").trim().slice(0, 20)}:${Math.round(b.getBoundingClientRect().height)}`));
+  if (small.length) fail(`phone: controls under 44 px: ${small.join(", ")}`);
+  if (errors.length) fail(`phone: console ${errors.join(" | ")}`);
+  await shot(page, "shell-dark-375");
   await page.close();
 }
 

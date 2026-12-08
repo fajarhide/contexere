@@ -45,3 +45,29 @@ paths. The fonts ship inside the app; nothing is fetched at runtime.
 
 ENERGY 2 / RHYTHM 2 / MOTION 1. A calm tool with a friendly voice: one clear focal point
 per screen, layouts that differ where the content differs, motion limited to state changes.
+
+## Shell
+
+The window is laid out like Obsidian's desktop app, the owner's choice on 2026-12-08 after
+seeing a single-column mockup. Colour and type stay as above; only the layout is borrowed.
+
+- **Ribbon** on the left: one icon per screen (Agents, Savings, Activity, Workspace, Vault),
+  then the quick switcher and Check again. Each icon is named on hover and focus.
+- **File list** on the left, with a Search tab: the Workspace repo's four folders, one level
+  deep. It folds away with the button at the left of the tab bar.
+- **Tabs** for what is open, each with its own back and forward history. A click replaces
+  the open tab, Ctrl or Cmd click and middle click open a new one. There is one Vault tab.
+- **Links and agents** on the right, only while a note is open: what links to it, what it
+  links to, and which agents read it.
+- **Status bar**: the open note's backlinks and words, the machines, the sync state. A
+  conflict opens from it.
+
+Shades frame the reading surface: ribbon, tab bar and status bar on `panel`, sidebars on
+`sunk`, the open tab on `paper`. The one accent marks the open note, the pressed screen and
+the selected tab.
+
+Under 760 px the sidebars become drawers over the view, the ribbon becomes a bottom bar,
+and every control is at least 44 px. The drawer's slide is the only motion, and it stops
+under reduced motion.
+
+Split panes, a graph view, and resizing the sidebars by dragging are left out on purpose.
