@@ -4,17 +4,35 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-/// The only calls the window may make: three read-only reports, and `retrieve`
-/// with a handle. The page never names a program or an argument of its own.
+/// The only calls the window may make: read-only reports (`doctor`, `stats`, today's
+/// timeline, the Workspace list, one Workspace note by name, sync status, the vault's
+/// key names), and `retrieve` with a handle. The page never names a program or an
+/// argument of its own.
 fn allowed(args: &[String]) -> bool {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
-        ["doctor", "--json"] | ["stats", "--json"] | ["query", "timeline", "today", "--json"] => {
-            true
-        }
+        ["doctor", "--json"]
+        | ["stats", "--json"]
+        | ["query", "timeline", "today", "--json"]
+        | ["workspace", "list", "--json"]
+        | ["sync", "status", "--json"]
+        | ["vault", "list", "--json"] => true,
+        ["workspace", "show", name, "--json"] => note_name_ok(name),
         ["retrieve", handle] => handle.len() == 16 && handle.bytes().all(|b| b.is_ascii_hexdigit()),
         _ => false,
     }
+}
+
+/// A Workspace note name as the CLI writes it: 1 to 64 ASCII letters, digits, `-`,
+/// `_` or `.`, starting with a letter or digit and never `..`, so it can never
+/// name a path outside its folder.
+fn note_name_ok(name: &str) -> bool {
+    let b = name.as_bytes();
+    !b.is_empty()
+        && b.len() <= 64
+        && b[0].is_ascii_alphanumeric()
+        && b.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+        && !name.contains("..")
 }
 
 /// A desktop app on macOS does not inherit the shell's PATH, so the places the
@@ -89,5 +107,27 @@ mod tests {
         assert!(!allowed(&args(&["retrieve", "4bcb6a0f7dda2d8"])));
         assert!(!allowed(&args(&["retrieve", "../../etc/passwd"])));
         assert!(!allowed(&args(&[])));
+    }
+
+    #[test]
+    fn allows_the_workspace_and_vault_reads() {
+        assert!(allowed(&args(&["workspace", "list", "--json"])));
+        assert!(allowed(&args(&["workspace", "show", "deploy-api", "--json"])));
+        assert!(allowed(&args(&["workspace", "show", "handoff-2026-12-07", "--json"])));
+        assert!(allowed(&args(&["sync", "status", "--json"])));
+        assert!(allowed(&args(&["vault", "list", "--json"])));
+    }
+
+    #[test]
+    fn refuses_writes_and_odd_note_names() {
+        let long = "x".repeat(65);
+        for bad in ["../etc/passwd", "skills/deploy-api", "a..b", ".hidden", "has space", "", long.as_str()] {
+            assert!(!allowed(&args(&["workspace", "show", bad, "--json"])), "{bad}");
+        }
+        assert!(!allowed(&args(&["workspace", "show", "deploy-api"])));
+        assert!(!allowed(&args(&["vault", "set", "registry-token"])));
+        assert!(!allowed(&args(&["vault", "rm", "registry-token"])));
+        assert!(!allowed(&args(&["sync"])));
+        assert!(!allowed(&args(&["sync", "resolve", "build-vm", "--keep", "laptop"])));
     }
 }
