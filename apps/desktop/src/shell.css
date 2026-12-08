@@ -1,0 +1,246 @@
+/* The window's frame, laid out like Obsidian's desktop app (owner's choice, 2026-12-08).
+   Colour, type and the shared pieces come from styles.css and DESIGN.md. */
+
+[hidden] { display: none !important; }
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.shell-body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+
+/* Four columns: ribbon, file list, the open tab, links and agents. */
+.shell {
+  --lw: 264px;
+  --rw: 288px;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 48px var(--lw) minmax(0, 1fr) var(--rw);
+}
+/* Fixed columns, so a folded sidebar leaves its column empty instead of shifting the rest into it. */
+.ribbon { grid-column: 1; }
+.left { grid-column: 2; }
+.center { grid-column: 3; }
+.right { grid-column: 4; }
+.shell.no-left { --lw: 0px; }
+.shell.no-right { --rw: 0px; }
+.no-left .left, .no-right .right { display: none; }
+
+/* Shades: ribbon, tab bar and status bar on panel, sidebars on sunk, the open tab on
+   paper, so what you read is the plainest surface and everything else frames it. */
+
+/* Ribbon: the screens as icons, named on hover and focus. */
+.ribbon {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 0;
+  background: var(--panel);
+  border-right: 1px solid var(--rule);
+}
+.ribbon button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-soft);
+}
+.ribbon svg, .edge svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ribbon button:hover { background: var(--sunk); color: var(--ink); }
+.ribbon button:active { background: var(--paper); }
+.ribbon button[aria-pressed="true"] { background: var(--paper); color: var(--accent); }
+.ribbon-gap { flex: 1; }
+.ribbon button::after {
+  content: attr(aria-label);
+  position: absolute;
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 400 12px var(--font-body);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 40;
+}
+.ribbon button:hover::after, .ribbon button:focus-visible::after { opacity: 1; }
+
+/* Sidebars */
+.side { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--sunk); }
+.left { border-right: 1px solid var(--rule); }
+.right { border-left: 1px solid var(--rule); }
+.pane { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.pane-msg { margin: 8px 6px; font-size: 13px; }
+
+.mini {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-soft);
+  font: 400 13px var(--font-body);
+}
+.mini:hover { background: var(--panel); color: var(--ink); }
+.mini:active { background: var(--paper); }
+.mini:disabled:hover { background: none; color: var(--ink-soft); }
+
+/* The middle: open tabs, the view header, then the open tab's view. */
+.center { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--paper); }
+.tabbar { display: flex; align-items: flex-end; gap: 4px; padding: 6px 6px 0; background: var(--panel); border-bottom: 1px solid var(--rule); }
+.edge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-bottom: 3px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-soft);
+}
+.edge:hover { background: var(--sunk); color: var(--ink); }
+.edge:active { background: var(--paper); }
+.edge:disabled { opacity: 0.4; }
+.edge:disabled:hover { background: none; color: var(--ink-soft); }
+.tabs-open { display: flex; flex: 1; gap: 2px; min-width: 0; margin: 0; padding: 0; list-style: none; overflow-x: auto; scrollbar-width: none; }
+.otab {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 220px;
+  margin-bottom: -1px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+.otab.on { background: var(--paper); border-color: var(--rule); }
+.otab:not(.on):hover { background: var(--sunk); }
+.otab-go {
+  min-height: 34px;
+  min-width: 0;
+  padding: 0 4px 0 12px;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font: 400 13px var(--font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.otab.on .otab-go { color: var(--ink); font-weight: 600; }
+.otab-x {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin-right: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-soft);
+  font: 400 16px/1 var(--font-body);
+}
+.otab-x:hover { background: var(--sunk); color: var(--ink); }
+.otab-x:active { background: var(--panel); }
+.otab button:focus-visible { outline-offset: -2px; }
+
+.viewhead { display: flex; align-items: center; gap: 8px 12px; min-height: 48px; padding: 6px 16px; }
+.viewhead:empty { display: none; }
+.nav { display: flex; gap: 2px; }
+.icon { width: 32px; padding: 0; font-size: 20px; line-height: 1; }
+.crumb { flex: 1; min-width: 0; margin: 0; font-size: 13px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.actions { display: flex; align-items: center; gap: 8px; }
+.actions .quiet { min-height: 36px; }
+
+.view { flex: 1; min-height: 0; overflow: auto; }
+.view:focus-visible { outline-offset: -2px; }
+.tabview { max-width: 880px; margin: 0 auto; padding: 0 24px 48px; }
+
+/* Status bar, as in Obsidian's bottom right. */
+.status {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  padding: 0 8px;
+  background: var(--panel);
+  border-top: 1px solid var(--rule);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+.st { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; }
+button.st:hover { background: var(--sunk); color: var(--ink); }
+button.st:active { background: var(--paper); }
+.st.warn { color: var(--warning); }
+.st-gap { flex: 1; }
+
+.scrim { display: none; }
+
+/* Phone: the sidebars become drawers over the view, the ribbon a bottom bar. */
+@media (max-width: 760px) {
+  .shell-body { padding-bottom: 56px; }
+  .shell, .shell.no-left, .shell.no-right { grid-template-columns: minmax(0, 1fr); }
+  .center { grid-column: 1; }
+  .no-left .left, .no-right .right { display: flex; }
+
+  .ribbon {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 15;
+    flex-direction: row;
+    justify-content: space-around;
+    height: 56px;
+    padding: 0 4px;
+    border-right: 0;
+    border-top: 1px solid var(--rule);
+  }
+  .ribbon button { width: 44px; height: 44px; }
+  .ribbon-gap { display: none; }
+  .ribbon button::after { display: none; }
+
+  .side {
+    position: fixed;
+    top: 0;
+    bottom: 56px;
+    z-index: 30;
+    width: min(320px, 86vw);
+    transition: transform 0.2s ease;
+    /* The drawer lies over the view, so it needs a shadow to read as the top layer. */
+    box-shadow: 0 0 24px rgb(0 0 0 / 0.25);
+  }
+  .left { left: 0; transform: translateX(-110%); }
+  .right { right: 0; transform: translateX(110%); }
+  .shell[data-drawer="left"] .left, .shell[data-drawer="right"] .right { transform: none; }
+  .scrim { display: block; position: fixed; inset: 0 0 56px 0; z-index: 25; border: 0; background: rgb(10 12 24 / 0.45); }
+
+  .viewhead { flex-wrap: wrap; padding: 6px 12px; }
+  .crumb { flex: 1 1 0; }
+  .actions { width: 100%; flex-wrap: wrap; }
+  .tabview { padding: 0 16px 40px; }
+  .st.wide { display: none; }
+
+  /* Everything a thumb presses gets 44 px. */
+  .mini, .edge, .otab-go, .st, .actions .quiet { min-height: 44px; }
+  .edge { width: 44px; height: 44px; margin-bottom: 0; }
+  .otab-x { width: 44px; height: 44px; margin-right: 0; }
+  .icon { width: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side { transition: none; }
+}

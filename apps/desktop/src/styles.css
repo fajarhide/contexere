@@ -69,34 +69,6 @@ code.whole { white-space: nowrap; }
 
 .muted { color: var(--ink-soft); }
 
-/* Header: the name, the three screens, and a way to ask again. */
-.top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 24px;
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 20px 16px 0;
-}
-.brand {
-  margin: 0;
-  font: 600 20px/1 var(--font-title);
-  letter-spacing: 0.01em;
-}
-.tabs { display: flex; gap: 4px; }
-.tab {
-  min-height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--ink-soft);
-  font: 600 15px var(--font-body);
-}
-.tab:hover { color: var(--ink); }
-.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
-.top .quiet { margin-left: auto; }
 
 .quiet {
   min-height: 44px;
@@ -124,13 +96,6 @@ code.whole { white-space: nowrap; }
 }
 .link:hover { text-decoration-color: currentColor; }
 
-main {
-  max-width: 880px;
-  margin: 0 auto;
-  padding: 8px 16px 48px;
-  border-top: 1px solid var(--rule);
-}
-.panel:focus-visible { outline-offset: 6px; }
 
 h2 { font: 600 13px var(--font-body); color: var(--ink-soft); margin: 32px 0 10px; }
 
@@ -282,9 +247,6 @@ dialog pre {
 }
 
 @media (max-width: 560px) {
-  .top nav { order: 3; width: 100%; }
-  .tabs { width: 100%; }
-  .tab { flex: 1; }
   .events li { grid-template-columns: 1fr; }
   .events .kept, .events .link { grid-column: 1; grid-row: auto; }
   .events .link { justify-self: start; }

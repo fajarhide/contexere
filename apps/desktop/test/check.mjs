@@ -30,6 +30,8 @@ const base = `http://127.0.0.1:${server.address().port}/src/index.html`;
 const browser = await chromium.launch();
 const failures = [];
 const fail = (msg) => failures.push(msg);
+// The open tab's view. Other tabs keep their view in the page, hidden.
+const V = "#view .tabview:not([hidden])";
 
 /** Opens one state and returns the page plus the console errors it raised. */
 async function open(fixture, scheme, width) {
@@ -62,8 +64,8 @@ for (const scheme of ["light", "dark"]) {
     for (const [fixture, screens] of Object.entries(expect)) {
       const { page, errors } = await open(fixture, scheme, width);
       for (const [screen, text] of Object.entries(screens)) {
-        await page.click(`#tab-${screen}`);
-        const panel = page.locator(`#panel-${screen}`);
+        await page.click(`[data-screen="${screen}"]`);
+        const panel = page.locator(V);
         try {
           await panel.getByText(text).first().waitFor({ timeout: 4000 });
         } catch {
@@ -86,14 +88,17 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
-// Keyboard only: arrows move between screens, the original opens and Escape closes it.
+// Keyboard only: arrows move along the ribbon, Enter opens a screen, the original
+// opens and Escape closes it.
 {
   const { page, errors } = await open("active", "light", 1024);
-  await page.locator("#tab-agents").focus();
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowRight");
-  const selected = await page.locator('[role="tab"][aria-selected="true"]').getAttribute("id");
-  if (selected !== "tab-activity") fail(`keyboard: arrows selected ${selected}`);
+  await page.locator('[data-screen="agents"]').focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  const focused = await page.evaluate(() => /** @type {HTMLElement} */ (document.activeElement).dataset.screen);
+  if (focused !== "activity") fail(`keyboard: arrows reached ${focused}`);
+  await page.keyboard.press("Enter");
+  if ((await page.locator('[data-screen="activity"]').getAttribute("aria-pressed")) !== "true") fail("keyboard: Enter did not open Activity");
   const opener = page.getByRole("button", { name: /Show the original output/ }).first();
   await opener.waitFor();
   await opener.focus();
@@ -122,10 +127,10 @@ for (const scheme of ["light", "dark"]) {
   for (const p of real.periods) [p.input_tokens, p.output_tokens] = sizes[p.label];
   await page.route("**/fixtures/active/stats.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(real) }));
   await page.goto(`${base}?fixture=active`);
-  await page.click("#tab-savings");
+  await page.click('[data-screen="savings"]');
   for (const [name, want] of [["Today", "600 tokens"], ["All time", "18,000 tokens"], ["This week", "4,000 tokens"]]) {
     await page.getByRole("button", { name }).click();
-    const lead = await page.locator("#panel-savings .lead").textContent();
+    const lead = await page.locator(`${V} .lead`).textContent();
     if (!lead?.includes(want)) fail(`savings: ${name} shows "${lead}", wanted ${want}`);
     if ((await page.getByRole("button", { name }).getAttribute("aria-pressed")) !== "true") fail(`savings: ${name} did not select`);
   }
@@ -135,11 +140,11 @@ for (const scheme of ["light", "dark"]) {
 
 {
   const { page, errors } = await open("active", "light", 1024);
-  await page.click("#tab-savings");
+  await page.click('[data-screen="savings"]');
 
   // Check again reloads instead of doing nothing.
   await page.click("#refresh");
-  await page.locator("#panel-savings").getByText("kept out of").waitFor();
+  await page.locator(V).getByText("kept out of").waitFor();
   if (errors.length) fail(`keyboard run: console ${errors.join(" | ")}`);
   await page.close();
 }
@@ -157,9 +162,9 @@ for (const scheme of ["light", "dark"]) {
   stats.commands.reverse();
   await page.route("**/fixtures/active/stats.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(stats) }));
   await page.goto(`${base}?fixture=active`);
-  await page.click("#tab-savings");
-  await page.locator("#panel-savings tbody tr").first().waitFor();
-  const order = async () => (await page.locator("#panel-savings tbody tr td:first-child").allTextContents()).join(", ");
+  await page.click('[data-screen="savings"]');
+  await page.locator(`${V} tbody tr`).first().waitFor();
+  const order = async () => (await page.locator(`${V} tbody tr td:first-child`).allTextContents()).join(", ");
   const sortOf = (key) => page.locator(`th[data-sort="${key}"]`).getAttribute("aria-sort");
   const expectOrder = async (label, key, dir, want) => {
     const got = await order();
@@ -188,6 +193,59 @@ for (const scheme of ["light", "dark"]) {
   await expectOrder("Command reversed", "command", "descending", [K, T, B]);
   await shot(page, "savings-sorted-light-1024");
   if (errors.length) fail(`sort: console ${errors.join(" | ")}`);
+  await page.close();
+}
+
+// Shell: a ribbon click opens a screen in the open tab, Ctrl+click opens a new tab,
+// tabs close, history goes back and forth, and the file list folds away.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.locator(V).getByText("agents here run Contexere").waitFor();
+  await page.click('[data-screen="savings"]', { modifiers: ["Control"] });
+  if ((await page.locator(".otab").count()) !== 2) fail("shell: Ctrl+click did not open a second tab");
+  await page.locator(V).getByText("kept out of").waitFor();
+  await page.click("[data-close-tab='1']");
+  if ((await page.locator(".otab").count()) !== 1) fail("shell: closing a tab did not remove it");
+  await page.click('[data-screen="activity"]');
+  await page.locator(V).getByText("commands today came back shorter").waitFor();
+  await page.click("[data-back]");
+  await page.locator(V).getByText("agents here run Contexere").waitFor({ timeout: 4000 }).catch(() => fail("shell: Back did not return to Agents"));
+  await page.click("[data-fwd]");
+  await page.locator(V).getByText("commands today came back shorter").waitFor({ timeout: 4000 }).catch(() => fail("shell: Forward did not return to Activity"));
+  await page.click('[data-toggle="left"]');
+  if (await page.isVisible("#left")) fail("shell: the file list did not fold away");
+  if (!(await page.locator('[data-toggle="right"]').isDisabled())) fail("shell: the links toggle is live with no note open");
+  if (errors.length) fail(`shell: console ${errors.join(" | ")}`);
+  await shot(page, "shell-light-1024");
+  await page.close();
+}
+
+// Phone: twelve tabs scroll inside the tab bar, the file list is a drawer, and
+// every control a thumb presses is at least 44 px.
+{
+  const { page, errors } = await open("active", "dark", 375);
+  await page.locator(V).getByText("agents here run Contexere").waitFor();
+  for (let i = 0; i < 12; i++) await page.click('[data-screen="activity"]', { modifiers: ["Control"] });
+  await noOverflow(page, "shell twelve tabs 375");
+  const inView = await page.evaluate(() => {
+    const t = /** @type {Element} */ (document.querySelector(".otab.on")).getBoundingClientRect();
+    const bar = /** @type {Element} */ (document.getElementById("tabs")).getBoundingClientRect();
+    return t.left >= bar.left - 1 && t.right <= bar.right + 1;
+  });
+  if (!inView) fail("phone: the open tab is scrolled out of the tab bar");
+  await page.click('[data-toggle="left"]');
+  if ((await page.evaluate(() => document.getElementById("shell")?.dataset.drawer)) !== "left") fail("phone: the file drawer did not open");
+  await page.keyboard.press("Escape");
+  if ((await page.evaluate(() => document.getElementById("shell")?.dataset.drawer)) !== "") fail("phone: Escape did not close the drawer");
+  const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input")]
+    .filter((b) => {
+      const r = b.getBoundingClientRect();
+      return r.width && r.height < 44 && r.right > 0 && r.left < innerWidth && !b.closest("dialog, .body, .props dd, td");
+    })
+    .map((b) => `${b.className}:${(b.textContent || b.getAttribute("aria-label") || "").trim().slice(0, 20)}:${Math.round(b.getBoundingClientRect().height)}`));
+  if (small.length) fail(`phone: controls under 44 px: ${small.join(", ")}`);
+  if (errors.length) fail(`phone: console ${errors.join(" | ")}`);
+  await shot(page, "shell-dark-375");
   await page.close();
 }
 
