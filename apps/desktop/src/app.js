@@ -23,7 +23,9 @@ function prose(text) {
   const frag = document.createDocumentFragment();
   text.split(/(`[^`]+`)/).forEach((part) => {
     if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      frag.append(el("code", null, part.slice(1, -1)));
+      const code = part.slice(1, -1);
+      // Up to 32 characters fits a phone line in Plex Mono; longer ones may wrap.
+      frag.append(el("code", code.length <= 32 ? { class: "whole" } : null, code));
     } else if (part) {
       frag.append(part);
     }
@@ -317,14 +319,16 @@ async function renderActivity(panel) {
         t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
       const what = el("div", { class: "what" },
         el("div", { class: "cmd" }, i.command),
-        el("div", { class: "muted" }, i.summary),
+        el("div", { class: "muted" }, i.handle && i.output_bytes < i.input_bytes
+          ? `${bytes(i.input_bytes)} cut to ${bytes(i.output_bytes)}, original kept`
+          : i.summary),
       );
       const li = el("li", null, time, what);
       if (i.input_bytes > 0) {
         li.append(keptBar(i.output_bytes / i.input_bytes, `${count(i.output_bytes)} of ${count(i.input_bytes)} bytes reached the agent`));
       }
       if (i.handle) {
-        const b = el("button", { class: "quiet", type: "button" }, "Show original");
+        const b = el("button", { class: "link", type: "button" }, "Show original");
         b.setAttribute("aria-label", `Show the original output of ${i.command}`);
         b.addEventListener("click", () => showOriginal(i, b));
         li.append(b);
