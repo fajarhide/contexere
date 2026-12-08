@@ -321,6 +321,20 @@ button.st:active { background: var(--paper); }
 .showas { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); }
 .showas select { min-height: 36px; padding: 0 8px; border: 1px solid var(--ink-soft); border-radius: 8px; background: var(--paper); color: var(--ink); font: 400 14px var(--font-body); }
 
+/* Above a note: a sync warning, then a conflict. */
+.banner { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: 8px; background: var(--panel); font-size: 14px; }
+.card.flag { margin: 0 0 20px; }
+.card.flag h3 { margin: 0 0 10px; font: 600 15px var(--font-body); }
+.warn-card { border-color: var(--warning); }
+.warn-card h3 { color: var(--warning); }
+.flag .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.flag pre { margin: 0; padding: 10px 12px; background: var(--sunk); border: 1px solid var(--rule); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.flag .who { margin: 0 0 6px; font-size: 13px; }
+.flag .fix { margin: 12px 0 6px; font-size: 14px; }
+.flag .call { margin: 0; white-space: pre; overflow-x: auto; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.st.warn .dot { background: var(--warning); }
+
 /* Sidebar tabs: Files or Search on the left, Linked from, Links to or Agents on the right. */
 .pane-tabs { display: flex; padding: 0 6px; border-bottom: 1px solid var(--rule); background: var(--panel); }
 .pane-tabs button { min-height: 40px; padding: 0 10px; border: 0; background: none; color: var(--ink-soft); font: 600 13px var(--font-body); }
@@ -367,6 +381,7 @@ mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: va
 @media (max-width: 760px) {
   .folder, .file, .showas select { min-height: 44px; }
   .pane-tabs button, .side-link, .search { min-height: 44px; }
+  .flag .pair { grid-template-columns: 1fr; }
   .inline-title { font-size: 28px; }
   .props dl > div { grid-template-columns: 80px 1fr; }
 }

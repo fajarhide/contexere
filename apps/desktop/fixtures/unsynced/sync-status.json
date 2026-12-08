@@ -1,0 +1,13 @@
+{
+  "version": "1",
+  "state": "never",
+  "last_sync": null,
+  "machines": [
+    {
+      "name": "laptop",
+      "here": true,
+      "last_seen": 1796738280
+    }
+  ],
+  "conflicts": []
+}

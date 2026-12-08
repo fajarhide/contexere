@@ -316,6 +316,40 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+// Sync: the status bar carries the sync state, a conflict opens from it, and a
+// Workspace never synced says how to start.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await expectText(page, ".status .st.warn", ["1 note changed on two machines"], "status conflict");
+  await expectText(page, ".status", ["3 machines"], "status machines");
+  await page.click(".status [data-go]");
+  await expectText(page, `${V} .card.flag`, ["Changed on two machines. Nothing was overwritten.", "laptop (this one)", "contexere sync resolve build-vm --keep build-vm"], "conflict block");
+  await expectText(page, ".status", ["2 backlinks", "17 words"], "status note counts");
+  if (errors.length) fail(`sync: console ${errors.join(" | ")}`);
+  await shot(page, "sync-conflict-light-1024");
+  await page.close();
+}
+for (const width of [1024, 375]) {
+  const { page, errors } = await open("unsynced", "dark", width);
+  await expectText(page, ".status", ["Not synced yet"], `unsynced status ${width}`);
+  await page.click('[data-screen="note"]');
+  await expectText(page, `${V} .banner`, ["Not synced yet.", "Run contexere sync"], `unsynced banner ${width}`);
+  await noOverflow(page, `unsynced ${width}`);
+  // The view scrolls on its own, so check it too: a long path must wrap, not run off.
+  const inner = await page.evaluate(() => { const v = /** @type {HTMLElement} */ (document.getElementById("view")); return v.scrollWidth - v.clientWidth; });
+  if (inner > 0) fail(`unsynced ${width}: the view scrolls sideways by ${inner}px`);
+  if (errors.length) fail(`unsynced: console ${errors.join(" | ")}`);
+  await shot(page, `sync-unsynced-dark-${width}`);
+  await page.close();
+}
+{
+  // A Contexere without sync leaves the sync item out instead of guessing.
+  const { page } = await open("old", "light", 1024);
+  await page.locator(V).getByText("agents here run Contexere").waitFor();
+  if ((await page.locator(".status").textContent())?.includes("ync")) fail("status: a sync item shows without the sync command");
+  await page.close();
+}
+
 // Shell: a ribbon click opens a screen in the open tab, Ctrl+click opens a new tab,
 // tabs close, history goes back and forth, and the file list folds away.
 {

@@ -41,7 +41,7 @@ let rightRender = null;
 let searchRender = null;
 /** @type {(() => Promise<{name: string, hint: string}[]>) | null} */
 let switcherSource = null;
-/** @type {() => Node[]} */
+/** @type {(e: Entry | null) => Node[]} */
 let statusItems = () => [];
 /** @type {(() => void)[]} */
 const reloaders = [];
@@ -71,8 +71,10 @@ export function setSwitcher(source) {
   switcherSource = source;
   /** @type {HTMLElement} */ (document.querySelector("[data-switcher]")).hidden = false;
 }
-/** @param {() => Node[]} items */
+/** @param {(e: Entry | null) => Node[]} items */
 export function setStatus(items) { statusItems = items; }
+/** Draws the status bar again, for data that arrives after the rest. */
+export function refreshStatus() { renderStatus(); }
 
 const current = () => S.tabs[S.active]?.entry ?? null;
 
@@ -288,7 +290,7 @@ $("search").addEventListener("input", (ev) => {
 });
 
 function renderStatus() {
-  const items = statusItems();
+  const items = statusItems(current());
   $("status").replaceChildren(...items);
   $("status").hidden = !items.length;
 }

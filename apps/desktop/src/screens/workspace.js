@@ -1,10 +1,10 @@
 // @ts-check
 // Workspace: the notes every agent gets, as a file tree and a reading view. Read only;
 // changes happen in an editor or a terminal.
-import { workspaceList, workspaceShow, DataError } from "../data.js";
+import { workspaceList, workspaceShow, syncStatus, DataError } from "../data.js";
 import { el, prose, showLoading } from "../ui.js";
 import { parseMarkdown } from "../markdown.js";
-import { go, refocus, onReload } from "../shell.js";
+import { go, refocus, onReload, refreshStatus } from "../shell.js";
 
 /** @typedef {import("../data.js").WorkspaceList} WorkspaceList */
 /** @typedef {import("../data.js").Note} Note */
@@ -25,7 +25,17 @@ let agentShown = "Source";
 /** The view each note was last drawn in, so Show as can redraw it. @type {Map<string, HTMLElement>} */
 const views = new Map();
 
-onReload(() => { listP = null; list = null; notes.clear(); });
+/** @type {import("../data.js").SyncStatus | null} */
+let sync = null;
+/** Notes already read, so the status bar can count them without waiting. @type {Map<string, Note>} */
+const ready = new Map();
+
+onReload(() => { listP = null; list = null; notes.clear(); ready.clear(); sync = null; loadSync(); });
+
+/** Reads sync status once, then redraws the status bar. A Contexere without it shows no sync item. */
+export function loadSync() {
+  syncStatus().then((s) => { sync = s; refreshStatus(); }, () => { sync = null; refreshStatus(); });
+}
 
 /** @returns {Promise<WorkspaceList>} */
 export function loadList() {
@@ -39,7 +49,11 @@ export function loadList() {
 /** @param {string} name */
 export function loadNote(name) {
   let p = notes.get(name);
-  if (!p) { p = workspaceShow(name); notes.set(name, p); }
+  if (!p) {
+    p = workspaceShow(name);
+    notes.set(name, p);
+    p.then((n) => { ready.set(name, n); refreshStatus(); }, () => {});
+  }
   return p;
 }
 
@@ -163,11 +177,24 @@ function draw(view, n) {
         el("span", { class: "mono" }, k.name), " ",
         el("span", { class: k.unlocked ? "lock ok" : "lock no" }, k.unlocked ? "unlocked here" : "locked here"),
       ])),
-      row("file", el("code", { class: "whole" }, n.file)),
+      row("file", el("code", null, n.file)),
     ),
   );
   const out = agent === "Source" ? null : n.outputs.find((o) => o.agent.name === agent);
+  const here = sync?.machines.find((m) => m.here)?.name ?? "this machine";
   view.replaceChildren(el("div", { class: "reading" },
+    sync?.state === "never" && el("div", { class: "banner", role: "status" },
+      prose(`Not synced yet. These notes are only on ${here}. Run \`contexere sync\` to share them with your other machines.`)),
+    // A conflict is the one thing on a note that needs the person, so it comes first.
+    n.conflict && el("div", { class: "card warn-card flag" },
+      el("h3", null, "Changed on two machines. Nothing was overwritten."),
+      el("div", { class: "pair" },
+        el("div", null, el("p", { class: "muted who" }, `${n.conflict.mine.machine} (this one)`), el("pre", null, n.conflict.mine.text)),
+        el("div", null, el("p", { class: "muted who" }, n.conflict.theirs.machine), el("pre", null, n.conflict.theirs.text)),
+      ),
+      el("p", { class: "fix" }, prose("Keep one with the command below, or edit the file and run `contexere sync`.")),
+      el("pre", { class: "call" }, n.conflict.resolve),
+    ),
     el("h2", { class: "inline-title", "data-title": "", tabindex: "-1" }, n.name),
     props,
     ...(out
@@ -311,6 +338,44 @@ export function renderRightPane(pane, e, which) {
         : [el("p", { class: "pane-msg muted" }, "No agent has read this note in the last 7 days.")]),
     );
   }, () => pane.replaceChildren(el("p", { class: "pane-msg muted" }, "This note could not be read.")));
+}
+
+// ---- Status bar -------------------------------------------------------------
+
+/** Words in a note's text, leaving out fenced code. @param {string} text */
+const words = (text) => text.replace(/```[\s\S]*?```/g, " ").split(/\s+/).filter(Boolean).length;
+
+/** @param {number} at */
+const when = (at) => new Date(at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+
+/**
+ * Counts for the open note, the machines, and the sync state, as Obsidian's bottom right.
+ * @param {Entry | null} e
+ * @returns {Node[]}
+ */
+export function statusItems(e) {
+  /** @type {Node[]} */
+  const items = [el("span", { class: "st-gap" })];
+  const n = e?.kind === "note" ? ready.get(e.name) : undefined;
+  if (n) {
+    const b = n.links_in.length;
+    const w = words(n.body);
+    items.push(el("span", { class: "st wide" }, `${b} ${b === 1 ? "backlink" : "backlinks"}`), el("span", { class: "st wide" }, `${w} ${w === 1 ? "word" : "words"}`));
+  }
+  if (!sync) return items.length > 1 ? items : [];
+  const list = sync.machines.map((m) => `${m.name}${m.here ? " (this one)" : ""}, seen ${when(m.last_seen)}`).join("; ");
+  items.push(el("span", { class: "st wide", title: list, "aria-label": `${sync.machines.length} machines: ${list}` }, `${sync.machines.length} machines`));
+  const dot = () => el("span", { class: "dot", "aria-hidden": "true" });
+  if (sync.state === "conflict" && sync.conflicts.length) {
+    const c = sync.conflicts.length;
+    items.push(opener(el("button", { type: "button", class: "st warn", "data-go": sync.conflicts[0] },
+      dot(), `${c} ${c === 1 ? "note" : "notes"} changed on two machines`), sync.conflicts[0]));
+  } else if (sync.state === "never") {
+    items.push(el("span", { class: "st warn" }, dot(), "Not synced yet"));
+  } else {
+    items.push(el("span", { class: "st" }, dot(), sync.last_sync ? `Synced ${when(sync.last_sync)}` : "Synced"));
+  }
+  return items;
 }
 
 /** Every note name for the quick switcher, with its folder. */
