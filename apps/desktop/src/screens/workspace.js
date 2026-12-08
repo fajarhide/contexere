@@ -31,11 +31,18 @@ let sync = null;
 /** Notes already read, so the status bar can count them without waiting. @type {Map<string, Note>} */
 const ready = new Map();
 
-onReload(() => { listP = null; list = null; notes.clear(); ready.clear(); sync = null; loadSync(); });
+/** Counts Check again presses; a reply from an earlier count is too old to keep. */
+let gen = 0;
+
+onReload(() => { gen++; listP = null; list = null; notes.clear(); ready.clear(); sync = null; loadSync(); });
 
 /** Reads sync status once, then redraws the status bar. A Contexere without it shows no sync item. */
 export function loadSync() {
-  syncStatus().then((s) => { sync = s; refreshStatus(); redrawAll(); }, () => { sync = null; refreshStatus(); });
+  const mine = gen;
+  syncStatus().then(
+    (s) => { if (mine !== gen) return; sync = s; refreshStatus(); redrawAll(); },
+    () => { if (mine !== gen) return; sync = null; refreshStatus(); },
+  );
 }
 
 /** Draws every open note again, for a change that applies to all of them. */
@@ -59,8 +66,9 @@ function pruneViews() {
 /** @returns {Promise<WorkspaceList>} */
 export function loadList() {
   if (!listP) {
+    const mine = gen;
     listP = workspaceList();
-    listP.then((l) => { list = l; }, () => {});
+    listP.then((l) => { if (mine === gen) list = l; }, () => {});
   }
   return listP;
 }
@@ -69,9 +77,10 @@ export function loadList() {
 export function loadNote(name) {
   let p = notes.get(name);
   if (!p) {
+    const mine = gen;
     p = workspaceShow(name);
     notes.set(name, p);
-    p.then((n) => { ready.set(name, n); refreshStatus(); }, () => {});
+    p.then((n) => { if (mine !== gen) return; ready.set(name, n); refreshStatus(); }, () => {});
   }
   return p;
 }
@@ -112,7 +121,9 @@ export function renderTree(pane, e) {
   const current = e?.kind === "note" ? e.name : "";
   if (list) { drawTree(pane, list, current); return; }
   pane.replaceChildren(el("p", { class: "pane-msg muted", role: "status" }, "Reading the Workspace"));
-  loadList().then((l) => drawTree(pane, l, current), (err) => {
+  const mine = gen;
+  loadList().then((l) => { if (mine === gen) drawTree(pane, l, current); }, (err) => {
+    if (mine !== gen) return;
     const kind = err instanceof DataError ? err.kind : "failed";
     pane.replaceChildren(el("p", { class: "pane-msg muted" },
       kind === "unsupported" ? "Workspace needs a newer Contexere."

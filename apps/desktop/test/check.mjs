@@ -564,6 +564,31 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+{
+  // A read started before Check again must not overwrite what Check again read.
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const fresh = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/workspace-list.json"), "utf8"));
+  const stale = JSON.parse(JSON.stringify(fresh));
+  for (const s of stale.sections) if (s.id === "memory") s.notes = [];
+  let asked = 0;
+  await page.route("**/workspace-list.json", async (r) => {
+    asked++;
+    if (asked === 1) {
+      await new Promise((res) => setTimeout(res, 1500));
+      await r.fulfill({ contentType: "application/json", body: JSON.stringify(stale) });
+    } else {
+      await r.fulfill({ contentType: "application/json", body: JSON.stringify(fresh) });
+    }
+  });
+  await page.goto(`${base}?fixture=active`);
+  await page.click("#refresh");
+  await page.waitForTimeout(2500);
+  await page.click('[data-screen="savings"]');
+  await page.click('[data-folder="memory"]');
+  if (!(await page.locator('.file[data-go="edge-vps"]').count())) fail("refresh: a read from before Check again overwrote the fresh file list");
+  await page.close();
+}
+
 // Shell: a ribbon click opens a screen in the open tab, Ctrl+click opens a new tab,
 // tabs close, history goes back and forth, and the file list folds away.
 {

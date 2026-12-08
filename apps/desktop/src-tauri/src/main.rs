@@ -89,9 +89,27 @@ async fn open_note(name: String) -> Result<String, String> {
     } else {
         "xdg-open"
     };
-    // One argument, no shell: the path cannot become a command.
-    Command::new(opener).arg(&path).spawn().map_err(|e| e.to_string())?;
+    if cfg!(windows) {
+        // explorer.exe exits 1 even when it opened the file, so its status says nothing.
+        Command::new(opener).arg(&path).spawn().map_err(|e| e.to_string())?;
+    } else {
+        tauri::async_runtime::spawn_blocking(move || open_with(opener, &path))
+            .await
+            .map_err(|e| e.to_string())??;
+    }
     Ok(file)
+}
+
+/// Hands one path to an opener and waits for it, so an opener that fails (no app
+/// for `.md`, say) is an error instead of a "done". One argument, no shell: the path
+/// cannot become a command.
+fn open_with(opener: &str, path: &Path) -> Result<(), String> {
+    let status = Command::new(opener).arg(path).status().map_err(|e| format!("{opener}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{opener} could not open it ({status})"))
+    }
 }
 
 /// Runs one allowed `contexere` call and returns its stdout.
@@ -128,6 +146,15 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{allowed, note_path};
+
+    #[cfg(unix)]
+    #[test]
+    fn an_opener_that_fails_is_an_error() {
+        let path = std::env::temp_dir();
+        assert!(super::open_with("true", &path).is_ok());
+        assert!(super::open_with("false", &path).is_err());
+        assert!(super::open_with("no-such-opener-anywhere", &path).is_err());
+    }
 
     #[test]
     fn a_note_path_stays_inside_the_workspace() {
