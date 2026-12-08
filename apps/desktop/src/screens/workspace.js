@@ -226,6 +226,99 @@ export async function workspaceEntry() {
   return /** @type {Entry} */ ({ kind: "note", name: lastNote || first });
 }
 
+// ---- Search ---------------------------------------------------------------
+
+let searching = 0;
+
+/**
+ * Every note whose name or text holds the query, with the words around the first match.
+ * @param {HTMLElement} results
+ * @param {string} query
+ */
+export async function renderSearch(results, query) {
+  const mine = ++searching;
+  const q = query.toLowerCase();
+  if (!q) {
+    results.replaceChildren(el("p", { class: "pane-msg muted" }, "Search looks in note names and text."));
+    return;
+  }
+  let all;
+  try {
+    const l = await loadList();
+    all = await Promise.all(l.sections.flatMap((s) => s.notes.map((n) => loadNote(n.name))));
+  } catch {
+    if (mine === searching) results.replaceChildren(el("p", { class: "pane-msg muted" }, "Search needs the Workspace, which could not be read."));
+    return;
+  }
+  // A slower answer for an older query never replaces a newer one.
+  if (mine !== searching) return;
+  const hits = all.filter((n) => n.name.toLowerCase().includes(q) || n.body.toLowerCase().includes(q));
+  if (!hits.length) {
+    results.replaceChildren(el("p", { class: "pane-msg muted", role: "status" }, `Nothing matches “${query}”.`));
+    return;
+  }
+  results.replaceChildren(
+    el("p", { class: "pane-msg muted", role: "status" }, `${hits.length} ${hits.length === 1 ? "note" : "notes"}`),
+    el("ul", { class: "hits" }, ...hits.map((n) => {
+      const text = n.body.replace(/\s+/g, " ");
+      const at = text.toLowerCase().indexOf(q);
+      const from = Math.max(0, at - 40);
+      const snip = at < 0 ? text.slice(0, 90) : text.slice(from, at + q.length + 50);
+      const i = at < 0 ? -1 : at - from;
+      const shown = i < 0 ? [snip] : [snip.slice(0, i), el("mark", null, snip.slice(i, i + q.length)), snip.slice(i + q.length)];
+      return el("li", null, opener(el("button", { type: "button", class: "hit", "data-go": n.name },
+        el("span", { class: "hit-name" }, n.name), el("span", { class: "hit-snip" }, ...shown)), n.name));
+    })),
+  );
+}
+
+// ---- Links and agents sidebar ----------------------------------------------
+
+/** @param {string[]} names @param {string} empty */
+function sideList(names, empty) {
+  if (!names.length) return el("p", { class: "pane-msg muted" }, empty);
+  return el("ul", { class: "side-list" }, ...names.map((name) => el("li", null,
+    exists(name)
+      ? opener(el("button", { type: "button", class: "side-link", "data-go": name }, name), name)
+      : el("span", { class: "muted" }, `${name} (no note yet)`))));
+}
+
+/**
+ * @param {HTMLElement} pane
+ * @param {Entry} e
+ * @param {"from" | "to" | "agents"} which
+ */
+export function renderRightPane(pane, e, which) {
+  if (e.kind !== "note" || !e.name) { pane.replaceChildren(); return; }
+  loadNote(e.name).then((n) => {
+    if (which === "from") { pane.replaceChildren(sideList(n.links_in, "Nothing links here yet.")); return; }
+    if (which === "to") { pane.replaceChildren(sideList(n.links_out, "This note links to no other note.")); return; }
+    // "used" means the agent's next action drew on what it read: the read to action number strategy.md asks for.
+    const reads = n.reads ?? [];
+    const used = reads.filter((r) => r.used).length;
+    pane.replaceChildren(
+      el("p", { class: "pane-msg muted" }, "An agent asks for this note with this call and gets the Source text."),
+      el("pre", { class: "call" }, `contexere_workspace_get {"name": "${n.name}"}`),
+      ...(reads.length
+        ? [
+          el("ul", { class: "side-reads" }, ...reads.map((r) => el("li", null,
+            el("span", { class: "when" }, new Date(r.at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })),
+            el("span", null, el("strong", null, r.agent.name), el("span", { class: "muted" }, ` on ${r.machine}`)),
+            el("code", { class: "whole" }, r.via),
+            el("span", { class: r.used ? "used yes" : "used no" }, r.used ? "used in the next step" : "not used")))),
+          el("p", { class: "pane-msg muted" }, `${used} of ${reads.length} reads led to an action in the last 7 days.`),
+        ]
+        : [el("p", { class: "pane-msg muted" }, "No agent has read this note in the last 7 days.")]),
+    );
+  }, () => pane.replaceChildren(el("p", { class: "pane-msg muted" }, "This note could not be read.")));
+}
+
+/** Every note name for the quick switcher, with its folder. */
+export async function switcherNotes() {
+  const l = await loadList();
+  return l.sections.flatMap((s) => s.notes.map((n) => ({ name: n.name, hint: s.id })));
+}
+
 /** @param {Entry} e */
 export function noteCrumb(e) {
   if (e.kind !== "note" || !e.name) return "Workspace";

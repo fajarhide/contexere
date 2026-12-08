@@ -1,10 +1,10 @@
 // @ts-check
 // The entry point: each screen registers with the shell, then the window opens on Agents.
-import { registerScreen, go, setLeft } from "./shell.js";
+import { registerScreen, go, setLeft, setRight, setSearch, setSwitcher } from "./shell.js";
 import { renderAgents } from "./screens/agents.js";
 import { renderSavings } from "./screens/savings.js";
 import { renderActivity } from "./screens/activity.js";
-import { renderTree, renderNote, noteActions, noteCrumb, workspaceEntry } from "./screens/workspace.js";
+import { renderTree, renderNote, noteActions, noteCrumb, workspaceEntry, renderSearch, renderRightPane, switcherNotes } from "./screens/workspace.js";
 
 /** @param {string} name @param {(panel: HTMLElement) => Promise<void>} render */
 const screen = (name, render) => ({ render, label: () => name, crumb: () => name });
@@ -20,5 +20,8 @@ registerScreen("note", {
   entry: workspaceEntry,
 });
 setLeft(renderTree);
+setRight(renderRightPane);
+setSearch(renderSearch);
+setSwitcher(switcherNotes);
 
 go({ kind: "screen", screen: "agents" });

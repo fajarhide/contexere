@@ -269,6 +269,53 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+// Workspace: search, the quick switcher and the links and agents sidebar.
+{
+  const { page, errors } = await open("active", "light", 1024);
+  await page.click('[data-screen="note"]');
+  await page.locator(`${V} .inline-title`).waitFor();
+  await page.click('[data-lpane="search"]');
+  if ((await page.evaluate(() => document.activeElement?.id)) !== "search") fail("search: the Search tab did not focus the field");
+  await page.fill("#search", "rollback");
+  // Search reads every note first, so wait for the result, not just the box.
+  await expectText(page, "#search-results .hit", ["deploy-api"], "search hit");
+  if (!(await page.locator("#search-results .hit mark", { hasText: "rollback" }).count())) fail("search: the match is not marked");
+  await page.fill("#search", "zzzz");
+  await page.locator("#search-results").getByText("Nothing matches").waitFor({ timeout: 4000 }).catch(() => fail("search: no answer for a miss"));
+  await page.click('[data-lpane="files"]');
+  await page.keyboard.press("Control+Shift+F");
+  if ((await page.evaluate(() => document.activeElement?.id)) !== "search") fail("search: Ctrl+Shift+F did not focus the field");
+  // Quick switcher: type, Enter opens; Escape closes.
+  await page.keyboard.press("Control+o");
+  await page.keyboard.type("edge");
+  await page.keyboard.press("Enter");
+  await expectText(page, `${V} .inline-title`, ["edge-vps"], "switcher open");
+  await page.keyboard.press("Control+o");
+  await page.keyboard.press("Escape");
+  if (await page.locator("#switcher[open]").count()) fail("switcher: Escape did not close it");
+  await page.click("[data-switcher]");
+  await page.keyboard.type("zzzz");
+  await expectText(page, "#switcher-list", ["No note with that name"], "switcher miss");
+  await page.keyboard.press("Escape");
+  // The right sidebar: on with a note, Agents pane shows the call; a note no agent read says so.
+  if (await page.locator('[data-toggle="right"]').isDisabled()) fail("right: the links toggle is off with a note open");
+  await page.click('[data-rpane="agents"]');
+  await expectText(page, "#pane-right", ['contexere_workspace_get {"name": "edge-vps"}', "No agent has read this note in the last 7 days."], "right agents");
+  await page.keyboard.press("Control+o");
+  await page.keyboard.type("deploy");
+  await page.keyboard.press("Enter");
+  await expectText(page, "#pane-right", ["2 of 3 reads led to an action in the last 7 days.", "Codex CLI"], "right agents reads");
+  await page.click('[data-rpane="from"]');
+  await expectText(page, "#pane-right", ["Nothing links here yet."], "right linked from");
+  await page.click('[data-rpane="to"]');
+  await expectText(page, "#pane-right", ["build-vm", "smoke-checklist"], "right links to");
+  await page.click('#pane-right [data-go="build-vm"]');
+  await expectText(page, `${V} .inline-title`, ["build-vm"], "right link opens");
+  if (errors.length) fail(`search and links: console ${errors.join(" | ")}`);
+  await shot(page, "workspace-links-light-1024");
+  await page.close();
+}
+
 // Shell: a ribbon click opens a screen in the open tab, Ctrl+click opens a new tab,
 // tabs close, history goes back and forth, and the file list folds away.
 {

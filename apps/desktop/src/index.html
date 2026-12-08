@@ -28,13 +28,25 @@
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="10" r="3.5"/><path d="M10.5 10H17M14.5 10v2.5M16.5 10v2"/></svg>
       </button>
       <span class="ribbon-gap" aria-hidden="true"></span>
+      <button type="button" data-switcher aria-label="Open a note (Ctrl+O)" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5"/><path d="M12 12l4.5 4.5"/></svg>
+      </button>
       <button type="button" id="refresh" aria-label="Check again">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3"/></svg>
       </button>
     </nav>
 
     <aside class="side left" id="left" aria-label="Workspace files">
-      <div class="pane" id="pane-left"></div>
+      <div class="pane-tabs" role="tablist" aria-label="File list or search">
+        <button type="button" role="tab" id="lt-files" aria-controls="pane-left" aria-selected="true" data-lpane="files">Files</button>
+        <button type="button" role="tab" id="lt-search" aria-controls="pane-search" aria-selected="false" data-lpane="search" hidden>Search</button>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-left" aria-labelledby="lt-files"></div>
+      <div class="pane" role="tabpanel" id="pane-search" aria-labelledby="lt-search" hidden>
+        <label class="find" for="search">Search notes</label>
+        <input class="search" id="search" type="search" placeholder="Name or any word in it" autocomplete="off">
+        <div id="search-results"></div>
+      </div>
     </aside>
 
     <main class="center">
@@ -53,13 +65,25 @@
     </main>
 
     <aside class="side right" id="right" aria-label="Links and agents">
-      <div class="pane" id="pane-right"></div>
+      <div class="pane-tabs" role="tablist" aria-label="Links and agents">
+        <button type="button" role="tab" id="rt-from" aria-controls="pane-right" aria-selected="true" data-rpane="from">Linked from</button>
+        <button type="button" role="tab" id="rt-to" aria-controls="pane-right" aria-selected="false" data-rpane="to">Links to</button>
+        <button type="button" role="tab" id="rt-agents" aria-controls="pane-right" aria-selected="false" data-rpane="agents">Agents</button>
+      </div>
+      <div class="pane" role="tabpanel" id="pane-right" aria-labelledby="rt-from"></div>
     </aside>
 
     <button type="button" class="scrim" id="scrim" aria-label="Close the sidebar" hidden></button>
   </div>
 
   <footer class="status" id="status" hidden></footer>
+
+  <dialog id="switcher" aria-labelledby="switcher-label">
+    <label id="switcher-label" class="find" for="switcher-input">Open a note</label>
+    <input class="search" id="switcher-input" type="text" role="combobox" aria-expanded="true" aria-controls="switcher-list" aria-autocomplete="list" autocomplete="off" placeholder="Type a name">
+    <ul id="switcher-list" role="listbox" aria-label="Notes"></ul>
+    <p class="muted hint">Up and down to move, Enter to open, Ctrl+Enter for a new tab, Esc to close.</p>
+  </dialog>
 
   <dialog id="original" aria-labelledby="original-title">
     <div class="dialog-head">

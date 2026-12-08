@@ -29,12 +29,18 @@ const S = {
   active: -1,
   left: true,
   /** @type {"left" | "right" | null} */ drawer: null,
+  /** @type {"files" | "search"} */ lpane: "files",
+  /** @type {"from" | "to" | "agents"} */ rpane: "from",
 };
 
 /** @type {((pane: HTMLElement, e: Entry | null) => void) | null} */
 let leftRender = null;
-/** @type {((pane: HTMLElement, e: Entry) => void) | null} */
+/** @type {((pane: HTMLElement, e: Entry, which: "from" | "to" | "agents") => void) | null} */
 let rightRender = null;
+/** @type {((results: HTMLElement, query: string) => void) | null} */
+let searchRender = null;
+/** @type {(() => Promise<{name: string, hint: string}[]>) | null} */
+let switcherSource = null;
 /** @type {() => Node[]} */
 let statusItems = () => [];
 /** @type {(() => void)[]} */
@@ -52,8 +58,19 @@ export function registerScreen(kind, s) {
 
 /** @param {(pane: HTMLElement, e: Entry | null) => void} render */
 export function setLeft(render) { leftRender = render; }
-/** @param {(pane: HTMLElement, e: Entry) => void} render */
+/** @param {(pane: HTMLElement, e: Entry, which: "from" | "to" | "agents") => void} render */
 export function setRight(render) { rightRender = render; }
+/** Gives the left sidebar a Search tab. @param {(results: HTMLElement, query: string) => void} render */
+export function setSearch(render) {
+  searchRender = render;
+  $("lt-search").hidden = false;
+  render($("search-results"), "");
+}
+/** Gives the quick switcher (Ctrl or Cmd + O) its notes. @param {() => Promise<{name: string, hint: string}[]>} source */
+export function setSwitcher(source) {
+  switcherSource = source;
+  /** @type {HTMLElement} */ (document.querySelector("[data-switcher]")).hidden = false;
+}
 /** @param {() => Node[]} items */
 export function setStatus(items) { statusItems = items; }
 
@@ -190,8 +207,85 @@ function renderSides() {
   if (leftRender) leftRender(left, e);
   else if (!left.childNodes.length) left.append(el("p", { class: "pane-msg muted" }, "Workspace notes show up here."));
   const note = e?.kind === "note";
-  if (note && rightRender && e) rightRender($("pane-right"), e);
+  if (note && rightRender && e) rightRender($("pane-right"), e, S.rpane);
 }
+
+function renderPaneTabs() {
+  for (const b of document.querySelectorAll("[data-lpane]")) {
+    const on = /** @type {HTMLElement} */ (b).dataset.lpane === S.lpane;
+    b.setAttribute("aria-selected", String(on));
+    $(/** @type {string} */ (b.getAttribute("aria-controls"))).hidden = !on;
+  }
+  for (const b of document.querySelectorAll("[data-rpane]")) {
+    b.setAttribute("aria-selected", String(/** @type {HTMLElement} */ (b).dataset.rpane === S.rpane));
+  }
+  $("pane-right").setAttribute("aria-labelledby", `rt-${S.rpane}`);
+}
+
+/** Opens the file list on its Search tab and puts the cursor in the field. */
+function openSearch() {
+  if (!searchRender) return;
+  S.lpane = "search";
+  if (phone.matches) S.drawer = "left"; else S.left = true;
+  render();
+  $("search").focus();
+}
+
+// ---- Quick switcher --------------------------------------------------------
+
+const sw = /** @type {HTMLDialogElement} */ ($("switcher"));
+const swInput = /** @type {HTMLInputElement} */ ($("switcher-input"));
+/** @type {{name: string, hint: string}[]} */
+let swAll = [];
+let swPick = 0;
+
+const swHits = () => {
+  const q = swInput.value.trim().toLowerCase();
+  return swAll.filter((n) => !q || n.name.toLowerCase().includes(q)).slice(0, 8);
+};
+
+function drawSwitcher() {
+  const hits = swHits();
+  swPick = Math.min(swPick, Math.max(0, hits.length - 1));
+  $("switcher-list").replaceChildren(...(hits.length
+    ? hits.map((n, i) => {
+      const li = el("li", { role: "option", id: `sw-${i}`, "aria-selected": String(i === swPick), "data-name": n.name },
+        el("span", null, n.name), el("span", { class: "muted" }, n.hint));
+      li.addEventListener("click", (ev) => { sw.close(); go({ kind: "note", name: n.name }, { newTab: ev.metaKey || ev.ctrlKey }); });
+      return li;
+    })
+    : [el("li", { class: "muted sw-none" }, "No note with that name.")]));
+  if (hits.length) swInput.setAttribute("aria-activedescendant", `sw-${swPick}`);
+  else swInput.removeAttribute("aria-activedescendant");
+}
+
+async function openSwitcher() {
+  if (!switcherSource || sw.open) return;
+  swInput.value = "";
+  swPick = 0;
+  swAll = [];
+  drawSwitcher();
+  sw.showModal();
+  swAll = await switcherSource().catch(() => []);
+  drawSwitcher();
+}
+
+swInput.addEventListener("input", () => { swPick = 0; drawSwitcher(); });
+swInput.addEventListener("keydown", (ev) => {
+  const hits = swHits();
+  if (ev.key === "ArrowDown") { ev.preventDefault(); swPick = Math.min(swPick + 1, hits.length - 1); drawSwitcher(); }
+  else if (ev.key === "ArrowUp") { ev.preventDefault(); swPick = Math.max(swPick - 1, 0); drawSwitcher(); }
+  else if (ev.key === "Enter" && hits[swPick]) {
+    ev.preventDefault();
+    sw.close();
+    go({ kind: "note", name: hits[swPick].name }, { newTab: ev.metaKey || ev.ctrlKey });
+  }
+});
+// A click on the backdrop closes it, as Escape does.
+sw.addEventListener("click", (ev) => { if (ev.target === sw) sw.close(); });
+$("search").addEventListener("input", (ev) => {
+  if (searchRender) searchRender($("search-results"), /** @type {HTMLInputElement} */ (ev.target).value.trim());
+});
 
 function renderStatus() {
   const items = statusItems();
@@ -221,6 +315,7 @@ function render() {
   renderTabs();
   renderHead();
   renderViews();
+  renderPaneTabs();
   renderSides();
   renderStatus();
 }
@@ -238,6 +333,12 @@ document.addEventListener("click", (ev) => {
   else if (d.tabI !== undefined) { S.active = Number(d.tabI); render(); refocus(`[data-tab-i="${S.active}"]`); }
   else if (d.closeTab !== undefined) closeTab(Number(d.closeTab));
   else if (d.toggle) toggleSide(/** @type {"left" | "right"} */ (d.toggle));
+  else if (d.lpane) {
+    if (d.lpane === "search") openSearch();
+    else { S.lpane = "files"; render(); refocus('[data-lpane="files"]'); }
+  }
+  else if (d.rpane) { S.rpane = /** @type {"from" | "to" | "agents"} */ (d.rpane); render(); refocus(`[data-rpane="${d.rpane}"]`); }
+  else if (b.hasAttribute("data-switcher")) openSwitcher();
   else if (b.id === "scrim") closeDrawer();
   else if (b.id === "refresh") reload();
   else if (b.hasAttribute("data-back")) step(-1);
@@ -245,7 +346,10 @@ document.addEventListener("click", (ev) => {
 });
 
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && S.drawer && !document.querySelector("dialog[open]")) closeDrawer();
+  const mod = ev.metaKey || ev.ctrlKey;
+  if (mod && !ev.shiftKey && ev.key.toLowerCase() === "o") { ev.preventDefault(); openSwitcher(); }
+  else if (mod && ev.shiftKey && ev.key.toLowerCase() === "f") { ev.preventDefault(); openSearch(); }
+  else if (ev.key === "Escape" && S.drawer && !document.querySelector("dialog[open]")) closeDrawer();
 });
 
 // Arrow keys move along the ribbon, as well as Tab.
