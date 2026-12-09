@@ -24,6 +24,7 @@
     "typescript": "^7.0.2"
   },
   "overrides": {
+    "minimatch": "11.0.10",
     "undici": "8.12.2"
   }
 }
