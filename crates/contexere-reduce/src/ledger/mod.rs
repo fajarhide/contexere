@@ -1731,11 +1731,9 @@ mod tests {
         assert!(same.contains("lines identical"), "{same}");
     }
 
-    /// Every line of a reply seen before, but never this mix and order, is not
-    /// "identical" to anything (#1237): the classifier rerun with new answers.
-    #[test]
-    fn delivers_a_new_mix_of_known_lines_as_new() {
-        let (store, _d) = temp_store();
+    /// The classifier rerun of #1237: a first run with every row both ways, then a
+    /// new mix of those same rows. Returns (first, second).
+    fn classifier_runs() -> (String, String) {
         let row = |ok: bool, i: usize| {
             format!(
                 "{{\"ok\": {ok}}}      | headline number {i} about a football club and some extra words\n"
@@ -1748,7 +1746,15 @@ mod tests {
         let mix = format!("{}{}", rows(false, 1..=4), rows(true, 5..=8));
         let second = format!("6\n{mix}{mix}done\n");
         assert!(second.len() > MIN_WHOLE_OUTPUT_FOLD, "{}", second.len());
+        (first, second)
+    }
 
+    /// Every line of a reply seen before, but never this mix and order, is not
+    /// "identical" to anything (#1237): the classifier rerun with new answers.
+    #[test]
+    fn delivers_a_new_mix_of_known_lines_as_new() {
+        let (store, _d) = temp_store();
+        let (first, second) = classifier_runs();
         Ledger::new(&store, "s1")
             .from("cat cx-head cx.txt; echo done")
             .project(&first);
@@ -1756,8 +1762,18 @@ mod tests {
             .from("cat cx-head cx.txt; echo done")
             .project(&second);
         assert!(view.is_none(), "a new reply was folded: {view:?}");
+    }
 
-        // Once delivered whole, the same reply again is genuinely identical.
+    /// Once that new mix went out whole, sending it again is genuinely identical (#1237).
+    #[test]
+    fn folds_a_new_mix_once_it_was_delivered_whole() {
+        let (store, _d) = temp_store();
+        let (first, second) = classifier_runs();
+        for reply in [&first, &second] {
+            Ledger::new(&store, "s1")
+                .from("cat cx-head cx.txt; echo done")
+                .project(reply);
+        }
         let again = Ledger::new(&store, "s1")
             .from("cat cx-head cx.txt; echo done")
             .project(&second)
