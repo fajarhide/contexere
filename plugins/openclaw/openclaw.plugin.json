@@ -1,7 +1,7 @@
 {
   "id": "contexere",
   "name": "Contexere",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "Local-only semantic context filtering for OpenClaw using Contexere. Saves tokens by distilling shell output.",
   "requiredBinaries": ["contexere"],
   "author": "Fajar Hidayat",
