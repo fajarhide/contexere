@@ -179,7 +179,7 @@ fn print_help() {
         "[FLAGS]".bright_black()
     );
     println!(
-        "  {} | omni       {}",
+        "  {} | contexere  {}",
         "cmd".bright_black(),
         "# distill any command's output".bright_black()
     );
