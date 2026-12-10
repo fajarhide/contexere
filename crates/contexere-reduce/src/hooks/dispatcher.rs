@@ -89,8 +89,8 @@ pub fn process_payload(
 
     let event_name = canonical_event(peeker.hook_event_name.as_deref().unwrap_or("PostToolUse"));
 
-    // One read and one write per event (#1217): the entry is saved with its outcome
-    // after the handler, and a handler panic is caught below so it is still kept.
+    // One write per event (#1217): the entry is saved with its outcome after the
+    // handler, merged into the file under a lock, and a handler panic is caught below.
     let mut transcript = {
         let guard = session.lock().unwrap_or_else(|p| p.into_inner());
         let cwd = std::env::current_dir()
@@ -259,9 +259,9 @@ mod tests {
         assert!(saw_file, "no transcript written");
     }
 
-    /// One event reads the transcript once and writes it once, owner only (#1217).
+    /// One event writes the transcript once, owner only (#1217).
     #[test]
-    fn hook_event_reads_and_writes_the_transcript_once() {
+    fn hook_event_writes_the_transcript_once() {
         let (store, _dir) = get_store();
         let tdir = tempdir().expect("tempdir");
         crate::store::transcript::MOCK_TRANSCRIPT_DIR
@@ -279,7 +279,8 @@ mod tests {
         crate::store::transcript::IO_COUNT.with(|c| *c.borrow_mut() = (0, 0, 0));
         process_payload(&event, store, session);
         let (reads, writes, _) = crate::store::transcript::IO_COUNT.with(|c| *c.borrow());
-        assert_eq!((reads, writes), (1, 1));
+        // The second read is `finish` merging under the lock (#1217).
+        assert_eq!((reads, writes), (2, 1));
         let t = Transcript::load(&sid).expect("transcript");
         assert_eq!(t.entries.len(), 2);
         assert!(t.entries.iter().all(|e| !e.is_pending()));

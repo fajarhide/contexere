@@ -36,9 +36,12 @@ pub struct TranscriptEntry {
 
 impl TranscriptEntry {
     pub fn new(kind: EntryKind, payload: &str, command: Option<&str>) -> Self {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let now = Utc::now();
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Self {
-            id: format!("{}", now.timestamp_millis()),
+            // Unique across overlapping hook processes: `commit` matches entries by id (#1217).
+            id: format!("{}-{}-{seq}", now.timestamp_millis(), std::process::id()),
             ts: now.timestamp(),
             kind,
             payload: truncate_payload(payload, 64 * 1024), // max 64KB per entry
@@ -116,14 +119,7 @@ impl Transcript {
 
     /// Atomic: tmp file, then rename.
     pub fn save(&self) -> Result<()> {
-        let dir = transcripts_dir();
-        let created = !dir.exists();
-        fs::create_dir_all(&dir).context("Failed to create transcripts directory")?;
-        // Owner only, before any content lands (#1214). A directory the user pointed
-        // CONTEXERE_TRANSCRIPT_DIR at and that already existed is theirs to configure.
-        if created || dir == crate::paths::data_home().join("transcripts") {
-            let _ = crate::paths::restrict_to_owner(&dir);
-        }
+        let dir = ensure_dir()?;
 
         let path = dir.join(format!("{}.json", self.session_id));
         let tmp_path = dir.join(format!("{}.json.tmp", self.session_id));
@@ -151,6 +147,10 @@ impl Transcript {
     pub fn push_entry(&mut self, entry: TranscriptEntry) {
         self.updated_at = Utc::now().timestamp();
         self.entries.push(entry);
+        self.apply_cap();
+    }
+
+    fn apply_cap(&mut self) {
         let over = self
             .entries
             .len()
@@ -159,32 +159,61 @@ impl Transcript {
     }
 
     pub fn mark_last_completed(&mut self, result: &str) -> Result<()> {
-        self.complete_last(result);
+        self.settle_last(EntryStatus::Completed, truncate_payload(result, 32 * 1024));
         self.save()
     }
 
     /// Marks the last pending entry completed and snapshots the state, in one save (#1217).
     pub fn finish(&mut self, result: &str, state: &SessionState) -> Result<()> {
-        self.complete_last(result);
-        self.session_state = Some(state.clone());
-        self.save()
-    }
-
-    fn complete_last(&mut self, result: &str) {
-        if let Some(entry) = self.entries.iter_mut().rev().find(|e| e.is_pending()) {
-            entry.status = EntryStatus::Completed;
-            entry.result = Some(truncate_payload(result, 32 * 1024));
-        }
-        self.updated_at = Utc::now().timestamp();
+        let entry = self.settle_last(EntryStatus::Completed, truncate_payload(result, 32 * 1024));
+        self.commit(entry, Some(state))
     }
 
     pub fn mark_last_failed(&mut self, error: &str) -> Result<()> {
-        if let Some(entry) = self.entries.iter_mut().rev().find(|e| e.is_pending()) {
-            entry.status = EntryStatus::Failed;
-            entry.result = Some(error.to_string());
-        }
+        let entry = self.settle_last(EntryStatus::Failed, error.to_string());
+        self.commit(entry, None)
+    }
+
+    /// Settles the last pending entry and returns a copy of it.
+    fn settle_last(&mut self, status: EntryStatus, result: String) -> Option<TranscriptEntry> {
         self.updated_at = Utc::now().timestamp();
-        self.save()
+        let entry = self.entries.iter_mut().rev().find(|e| e.is_pending())?;
+        entry.status = status;
+        entry.result = Some(result);
+        Some(entry.clone())
+    }
+
+    /// Writes this event's entry and snapshot into the copy on disk, under a lock: a hook
+    /// that saved while ours ran keeps its entry instead of losing it to our stale copy (#1217).
+    fn commit(
+        &mut self,
+        entry: Option<TranscriptEntry>,
+        state: Option<&SessionState>,
+    ) -> Result<()> {
+        let dir = ensure_dir()?;
+        let lock = open_lock(&dir.join(format!("{}.json.lock", self.session_id)))
+            .context("Failed to open transcript lock")?;
+        lock.lock().context("Failed to lock transcript")?;
+        let mut merged = match Self::load(&self.session_id) {
+            Some(mut disk) => {
+                if let Some(entry) = entry {
+                    match disk.entries.iter_mut().find(|e| e.id == entry.id) {
+                        Some(e) => *e = entry,
+                        None => disk.entries.push(entry),
+                    }
+                }
+                disk
+            }
+            None => self.clone(),
+        };
+        if let Some(state) = state {
+            merged.session_state = Some(state.clone());
+        }
+        merged.updated_at = Utc::now().timestamp();
+        merged.apply_cap();
+        merged.save()?;
+        *self = merged;
+        Ok(())
     }
 
     pub fn pending_count(&self) -> usize {
@@ -342,6 +371,7 @@ pub fn cleanup_old(days: u32) {
 
                 if should_delete {
                     let _ = fs::remove_file(&path);
+                    let _ = fs::remove_file(path.with_extension("json.lock"));
                 }
             }
         }
@@ -353,6 +383,28 @@ thread_local! {
     pub static MOCK_TRANSCRIPT_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
     /// Transcript reads, writes and bytes written on this thread (#1217).
     pub static IO_COUNT: std::cell::RefCell<(usize, usize, usize)> = const { std::cell::RefCell::new((0, 0, 0)) };
+}
+
+/// The transcripts directory, created owner only before any content lands (#1214).
+fn ensure_dir() -> Result<PathBuf> {
+    let dir = transcripts_dir();
+    let created = !dir.exists();
+    fs::create_dir_all(&dir).context("Failed to create transcripts directory")?;
+    // A directory the user pointed CONTEXERE_TRANSCRIPT_DIR at and that already existed
+    // is theirs to configure.
+    if created || dir == crate::paths::data_home().join("transcripts") {
+        let _ = crate::paths::restrict_to_owner(&dir);
+    }
+    Ok(dir)
+}
+
+/// The lock file beside a transcript; never truncated, it only carries the lock (#1217).
+fn open_lock(path: &std::path::Path) -> std::io::Result<fs::File> {
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    opts.open(path)
 }
 
 fn transcripts_dir() -> PathBuf {
@@ -718,6 +770,25 @@ mod tests {
         assert_eq!(t.entries.len(), cap);
         assert_eq!(t.entries[0].payload, "in5");
         assert_eq!(t.entries[cap - 1].payload, format!("in{}", cap + 4));
+    }
+
+    /// Two overlapping hooks both keep their entry: A loads, B loads and finishes, then A
+    /// finishes from its stale copy (#1217).
+    #[test]
+    fn overlapping_finishes_keep_both_entries() {
+        let _dir = setup_test_dir();
+        let state = SessionState::new();
+        let mut a = Transcript::load_or_new("overlap_1", "/project");
+        a.push_entry(TranscriptEntry::new_input("from a", None));
+        let mut b = Transcript::load_or_new("overlap_1", "/project");
+        b.push_entry(TranscriptEntry::new_input("from b", None));
+        b.finish("b done", &state).unwrap();
+        a.finish("a done", &state).unwrap();
+        let t = Transcript::load("overlap_1").unwrap();
+        let results: Vec<_> = t.entries.iter().map(|e| e.result.as_deref()).collect();
+        assert_eq!(t.entries.len(), 2);
+        assert!(results.contains(&Some("a done")));
+        assert!(results.contains(&Some("b done")));
     }
 
     /// `finish` marks the entry and snapshots the state in one write (#1217).
