@@ -8,6 +8,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-10
+
+### Added
+- **The desktop app is laid out like Obsidian, and gains Workspace and Vault**: a ribbon of
+  screens, a file list with search, tabs with their own history, a links and agents
+  sidebar, a status bar and a quick switcher (Ctrl or Cmd + O). Workspace shows every
+  note an agent gets and what each agent receives; Vault lists keys by name only, with no
+  value on screen. Both need the CLI release that adds `workspace`, `sync` and `vault`, and
+  say so until then.
+
+### Changed
+- **The pre-hook no longer opens the database (#1216)**: every Bash call paid a SQLite open and a query for turn state that was never saved, because the pre-hook is its own short process and exits without writing it. The pre-hook now keeps no session and writes nothing. Measured on a Linux release build, 300 pre-hook runs with a `cat` payload, process start included: 5.7 ms per call before, 2.6 ms after.
+- **A hook event no longer rewrites the transcript three times (#1217)**: each
+  event read the session transcript twice and wrote the whole file three times,
+  and the file never stopped growing, so write volume rose with the square of
+  session length. An event now writes it once, merged under a lock so
+  overlapping hooks keep each other's entries, and a transcript keeps its
+  newest 100 entries. Over 1000 events the transcript writes fell from 3.7 GB
+  to 247 MB and the run from 58.2 s to 4.0 s.
+
+### Fixed
+- **A reply the rewind marker could not pay for left an unused archive row (#1219)**: the Read, Grep and other non-Bash arms archived the full output before checking that the marker was shorter than the cut, so a cut too small to pay stored a row nothing referenced. The marker is now priced first and the output is archived only when the marker is kept.
+- **`contexere_run` left the command running after a timeout (#1221)**: the MCP server lives as long as the host session, so every command that hung past its timeout kept its shell, its children, their pipes and a reader thread alive until the session ended. The child now starts in its own process group on unix, and a timeout kills the whole group and reaps it. Checked by `kills_the_whole_process_group_on_timeout`, which runs a shell that starts a sleeping grandchild and outlives the timeout: with the old single-child kill the grandchild was still running after the call returned ("pid survived the timeout"); now both are gone within the test's 3 s poll on Linux and macOS. On Windows the process tree is ended with `taskkill /F /T`; that path is not covered by a test.
+- **A test counter at the start of a line was redacted as a password (#1232)**: `pass=8,skipping=1`, the shape a CI or test summary prints, came back as `pass=[REDACTED]`, so the number of passing checks was gone while the line read as if a password had leaked. The fix for #559 kept `pass=3/3` but not a count followed by `key=number` pairs. A bare `pass` key now keeps a value that is a leading count and then only comma-separated `key=number` pairs. The leading count is required, so a password that happens to hold `=` (`pass="Winter=2026"`) is still hidden, and so is anything under `db_pass` or after a non-numeric start.
+- **A new reply made of known lines was folded as "identical" (#1237)**: the
+  ledger checked each line on its own, so a reply whose lines had all appeared
+  before, in other outputs or another order, became one "identical to the N
+  lines already shown" marker. A reply now folds whole only when that same
+  reply, in order, was delivered before. Otherwise it is delivered verbatim.
+- **The desktop app's "what reached the agent" bar hid the saving**: a 98% cut drew as a
+  near-empty bar while a command that passed through drew the boldest. The part kept out is
+  now hatched in the accent. Show original is a text button, Activity formats byte counts,
+  and short commands no longer wrap mid-token.
+
 ## [0.9.2] - 2026-12-05
 
 ### Added
