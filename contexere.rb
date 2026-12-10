@@ -1,28 +1,28 @@
 class Contexere < Formula
   desc "The context layer for AI coding agents: less noise, fewer tokens, nothing lost"
   homepage "https://github.com/fajarhide/contexere"
-  version "0.9.2"
+  version "0.9.3"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-aarch64-apple-darwin.tar.gz"
-      sha256 "d2c06d628e5cf3355abd6357fa28f1dea27bb5caab37abd8b6676ae600133533"
+      sha256 "bf5f2d83d6ef20767b0045e8fde578ea4bea5bd00eba187f200ba8b31972b235"
     end
     on_intel do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-x86_64-apple-darwin.tar.gz"
-      sha256 "d3088394ad84dd9a687c6f9c23014483d01bd2f66e03d720157cb7be55bd831a"
+      sha256 "1e69ed73797fc233fea41ac24ee0c38e9b1db7e70eabf7daf7e44e3fd8be7257"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "ac515a77e4fb032a7c6eed117b5304137d6201b752654b6c7eda96584d81ff58"
+      sha256 "90e783e7d9fb43fdafcd0c46519f1a0c4bf5a7d2180760335559cb6121c4fa3e"
     end
     on_intel do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "2cd94f98049266ee9b046bfbccbde8a7f98591e3b556ae6b8be94295db79f8f4"
+      sha256 "472071227ebbaad0705b0e448afe0a82909c8dba6d116c2bd8213b70cedf8dbe"
     end
   end
 
