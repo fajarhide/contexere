@@ -105,6 +105,8 @@ impl Transcript {
         }
 
         let content = fs::read_to_string(&path).ok()?;
+        #[cfg(test)]
+        IO_COUNT.with(|c| c.borrow_mut().0 += 1);
         serde_json::from_str(&content).ok()
     }
 
@@ -129,24 +131,51 @@ impl Transcript {
         let json = serde_json::to_string_pretty(self).context("Failed to serialize transcript")?;
 
         write_owner_only(&tmp_path, &json).context("Failed to write transcript tmp file")?;
+        #[cfg(test)]
+        IO_COUNT.with(|c| {
+            let mut c = c.borrow_mut();
+            c.1 += 1;
+            c.2 += json.len();
+        });
         fs::rename(&tmp_path, &path).context("Failed to rename transcript file")?;
 
         Ok(())
     }
 
     pub fn append_entry(&mut self, entry: TranscriptEntry) -> Result<()> {
-        self.updated_at = Utc::now().timestamp();
-        self.entries.push(entry);
+        self.push_entry(entry);
         self.save()
     }
 
+    /// Adds an entry in memory, dropping the oldest past `MAX_TRANSCRIPT_ENTRIES` (#1217).
+    pub fn push_entry(&mut self, entry: TranscriptEntry) {
+        self.updated_at = Utc::now().timestamp();
+        self.entries.push(entry);
+        let over = self
+            .entries
+            .len()
+            .saturating_sub(crate::guard::limits::MAX_TRANSCRIPT_ENTRIES);
+        self.entries.drain(..over);
+    }
+
     pub fn mark_last_completed(&mut self, result: &str) -> Result<()> {
+        self.complete_last(result);
+        self.save()
+    }
+
+    /// Marks the last pending entry completed and snapshots the state, in one save (#1217).
+    pub fn finish(&mut self, result: &str, state: &SessionState) -> Result<()> {
+        self.complete_last(result);
+        self.session_state = Some(state.clone());
+        self.save()
+    }
+
+    fn complete_last(&mut self, result: &str) {
         if let Some(entry) = self.entries.iter_mut().rev().find(|e| e.is_pending()) {
             entry.status = EntryStatus::Completed;
             entry.result = Some(truncate_payload(result, 32 * 1024));
         }
         self.updated_at = Utc::now().timestamp();
-        self.save()
     }
 
     pub fn mark_last_failed(&mut self, error: &str) -> Result<()> {
@@ -322,6 +351,8 @@ pub fn cleanup_old(days: u32) {
 #[cfg(test)]
 thread_local! {
     pub static MOCK_TRANSCRIPT_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// Transcript reads, writes and bytes written on this thread (#1217).
+    pub static IO_COUNT: std::cell::RefCell<(usize, usize, usize)> = const { std::cell::RefCell::new((0, 0, 0)) };
 }
 
 fn transcripts_dir() -> PathBuf {
@@ -674,6 +705,36 @@ mod tests {
             loaded.session_state.unwrap().inferred_task,
             Some("fixing tests".to_string())
         );
+    }
+
+    /// Past the cap the oldest entries go and the newest stay (#1217).
+    #[test]
+    fn push_entry_drops_the_oldest_past_the_cap() {
+        let cap = crate::guard::limits::MAX_TRANSCRIPT_ENTRIES;
+        let mut t = Transcript::new("cap_1", "/project");
+        for i in 0..cap + 5 {
+            t.push_entry(TranscriptEntry::new_input(&format!("in{i}"), None));
+        }
+        assert_eq!(t.entries.len(), cap);
+        assert_eq!(t.entries[0].payload, "in5");
+        assert_eq!(t.entries[cap - 1].payload, format!("in{}", cap + 4));
+    }
+
+    /// `finish` marks the entry and snapshots the state in one write (#1217).
+    #[test]
+    fn finish_completes_and_snapshots_in_one_save() {
+        let _dir = setup_test_dir();
+        let mut t = Transcript::new("finish_1", "/project");
+        t.push_entry(TranscriptEntry::new_input("in", None));
+        let mut state = SessionState::new();
+        state.inferred_task = Some("task".to_string());
+        IO_COUNT.with(|c| *c.borrow_mut() = (0, 0, 0));
+        t.finish("out", &state).unwrap();
+        assert_eq!(IO_COUNT.with(|c| c.borrow().1), 1);
+        let loaded = Transcript::load("finish_1").unwrap();
+        assert_eq!(loaded.entries[0].status, EntryStatus::Completed);
+        assert_eq!(loaded.entries[0].result.as_deref(), Some("out"));
+        assert!(loaded.session_state.is_some());
     }
 
     #[test]
