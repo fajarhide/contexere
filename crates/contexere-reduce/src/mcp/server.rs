@@ -19,6 +19,9 @@ const MIN_COMMANDS_FOR_NOISE: usize = 2;
 /// reading `-32001` (#544). Overridable for builds that outlast it.
 const RUN_TIMEOUT_SECS: u64 = 60;
 
+/// How long a timed-out `contexere_run` waits for the killed child to be reaped.
+const KILL_REAP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 fn run_timeout() -> std::time::Duration {
     let secs = std::env::var("CONTEXERE_RUN_TIMEOUT_SECS")
         .ok()
@@ -64,7 +67,11 @@ fn run_with_timeout(
     #[cfg(not(target_family = "windows"))]
     let (shell, flag) = ("sh", "-c");
 
-    let spawned = Command::new(shell)
+    let mut cmd = Command::new(shell);
+    // Own process group, so a timeout can kill the shell and everything it started.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let spawned = cmd
         .arg(flag)
         .arg(command)
         .env_clear()
@@ -87,6 +94,7 @@ fn run_with_timeout(
 
     // `wait_with_output` drains both pipes at once. Draining stdout first deadlocks
     // a child that fills the stderr buffer before closing stdout (#544).
+    let pid = child.id();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(child.wait_with_output());
@@ -100,11 +108,21 @@ fn run_with_timeout(
                 crate::legacy::tool_name("run")
             );
         }
-        // ponytail: the reader thread owns the child, so a timed-out command is
-        // abandoned rather than killed. The case that gets us here is a
-        // grandchild holding the pipe open, which killing the shell would not
-        // reach anyway. Revisit if orphaned shells show up in the wild.
+        // Windows: the reader thread owns the Child, so taskkill by pid ends the tree;
+        // no Job Object, which would need a new dependency.
         Err(_) => {
+            #[cfg(unix)]
+            // SAFETY: pid is our child and its own group leader (process_group(0)).
+            unsafe {
+                libc::kill(-(pid as i32), libc::SIGKILL);
+            }
+            #[cfg(not(unix))]
+            let _ = std::process::Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &pid.to_string()])
+                .output();
+            // The reader thread reaps the child once the pipes close; wait for it
+            // so no zombie outlives this call.
+            let _ = rx.recv_timeout(KILL_REAP_WAIT);
             return run_timeout_message(
                 &crate::legacy::tool_name("run"),
                 command,
@@ -1779,6 +1797,30 @@ mod tests {
             out.contains("did not finish within 1s") && out.contains("sleep 30"),
             "a timeout must name the command that stalled:\n{out}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn omni_run_timeout_kills_the_whole_process_group() {
+        let dir = tempdir().unwrap();
+        let store = Arc::new(Store::open_path(&dir.path().join("omni.db")).unwrap());
+        let pidfile = dir.path().join("pids");
+        let cmd = format!(
+            "sleep 60 & echo $! > {f}; echo $$ >> {f}; wait",
+            f = pidfile.display()
+        );
+
+        let out = run_with_timeout(&cmd, store, None, std::time::Duration::from_secs(1));
+        assert!(out.contains("did not finish"), "{out}");
+
+        let pids = std::fs::read_to_string(&pidfile).unwrap();
+        let pids: Vec<i32> = pids.lines().map(|l| l.trim().parse().unwrap()).collect();
+        assert_eq!(pids.len(), 2, "{pids:?}");
+        for pid in pids {
+            // SAFETY: signal 0 only probes for existence.
+            let alive = unsafe { libc::kill(pid, 0) } == 0;
+            assert!(!alive, "pid {pid} survived the timeout");
+        }
     }
 
     #[tokio::test]
