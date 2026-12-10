@@ -168,6 +168,12 @@ fn rewind_marker_text(content: &str, kept_lines: usize, kept_bytes: usize, hash:
     }
 }
 
+/// Noise on the segment's own score. The session boost is left out, as when the
+/// count was taken from a pass scored without a session (#1218).
+fn is_noise(seg: &crate::pipeline::OutputSegment) -> bool {
+    seg.base_score.clamp(0.0, 1.0) < 0.3
+}
+
 /// What a non-Bash arm hands back after the rewind rule (#273). `None` keeps the
 /// host's bytes when the marker would cost more than the cut (#268, #269).
 fn archive_tool_reply(
@@ -178,8 +184,13 @@ fn archive_tool_reply(
     if distilled.len() >= content.len() {
         return Some(distilled);
     }
-    // No banner: the distilled string is the reply.
-    let (marker, _hash) = rewind_marker(store, content, distilled.lines().count(), distilled.len());
+    // No banner: the distilled string is the reply. Priced before archiving, so a
+    // cut the marker cannot pay for leaves no row behind (#1219).
+    let lines = distilled.lines().count();
+    if distilled.len() + rewind_marker_cost(content, lines, distilled.len()) >= content.len() {
+        return None;
+    }
+    let (marker, _hash) = rewind_marker(store, content, lines, distilled.len());
     (distilled.len() + marker.len() < content.len()).then(|| distilled + &marker)
 }
 
@@ -582,7 +593,7 @@ pub fn process_payload(
         {
             // Counted toward the turn (review of #904).
             if let Some(ref sess) = session
-                && let Ok(mut state) = sess.lock()
+                && let mut state = sess.lock().unwrap_or_else(|p| p.into_inner())
             {
                 state.current_turn.tool_output_bytes += body.len() as u64;
             }
@@ -602,7 +613,7 @@ pub fn process_payload(
             decline,
             Declined::KeepsTheseBytes | Declined::Structured | Declined::Passthrough
         ) && let Some(ref sess) = session
-            && let Ok(mut state) = sess.lock()
+            && let mut state = sess.lock().unwrap_or_else(|p| p.into_inner())
         {
             state.current_turn.tool_output_bytes += normalized.content.len() as u64;
         }
@@ -649,22 +660,24 @@ pub fn process_payload(
     let holds_a_secret =
         crate::distillers::system_ops::redact_sensitive_assignments(&content).is_some();
 
-    let session_guard = session.as_ref().and_then(|l| l.lock().ok());
+    let session_guard = session
+        .as_ref()
+        .map(|l| l.lock().unwrap_or_else(|p| p.into_inner()));
     let mut collapse_savings_data = None;
+    // The chain resolver and the scoring, once; the noise count and the error
+    // capture below read the same segments (#1218).
+    let profile = crate::pipeline::registry::resolve_profile_for_chain(clean_command);
+    // Distill the raw output, never collapse markers (#116).
+    let check_segments = scorer::score_segments(
+        &content,
+        profile.segmentation,
+        session_guard.as_deref(),
+        clean_command,
+    );
     let (final_out, filter_name) = {
-        // The chain resolver, once.
-        let profile = crate::pipeline::registry::resolve_profile_for_chain(clean_command);
-
-        // Distill the raw output, never collapse markers (#116).
-        let segments = scorer::score_segments(
-            &content,
-            profile.segmentation,
-            session_guard.as_deref(),
-            clean_command,
-        );
-
+        let segments = &check_segments;
         let distilled = crate::distillers::distill_with_command(
-            &segments,
+            segments,
             &content,
             clean_command,
             session_guard.as_deref(),
@@ -766,18 +779,10 @@ pub fn process_payload(
         final_out = restored.clone();
     }
 
-    // The same chain resolver as above, or a chain records a profile that never ran (#339).
-    let profile = crate::pipeline::registry::resolve_profile_for_chain(clean_command);
-    let check_segments =
-        scorer::score_segments(&content, profile.segmentation, None, clean_command);
-
-    let noise_count = check_segments
-        .iter()
-        .filter(|s| s.final_score() < 0.3)
-        .count();
+    let noise_count = check_segments.iter().filter(|s| is_noise(s)).count();
 
     if let Some(ref lock) = session
-        && let Ok(mut state) = lock.lock()
+        && let mut state = lock.lock().unwrap_or_else(|p| p.into_inner())
     {
         // Kept in the session row and the transcript snapshot, so hidden first (#1214).
         use crate::distillers::system_ops::scrub;
@@ -834,7 +839,10 @@ pub fn process_payload(
     // The guardrail never undoes a redaction (#342).
     let redacted_here = holds_a_secret;
 
-    if !redacted_here && final_out.len() >= content.len() * 9 / 10 {
+    if !redacted_here
+        && final_out.len()
+            >= content.len() * crate::guard::limits::PASSTHROUGH_BELOW_SAVING_PCT / 100
+    {
         if let Some(ref s) = store {
             s.record_passthrough(
                 clean_command,
@@ -854,13 +862,19 @@ pub fn process_payload(
     // (#271), after routing, so a passthrough never archives. On the distiller's
     // length, not the ledger's (#519).
     if route != Route::Passthrough && distilled_len < content.len() {
-        let (marker, hash) =
-            rewind_marker(store.as_ref(), &content, distilled_lines, distilled_len);
+        // Priced before archiving, so a cut that cannot pay leaves no row (#1219).
+        let cost = rewind_marker_cost(&content, distilled_lines, distilled_len);
+        let (marker, hash) = if distilled_len + cost < content.len() {
+            rewind_marker(store.as_ref(), &content, distilled_lines, distilled_len)
+        } else {
+            (String::new(), String::new())
+        };
         rewind_hash = hash;
 
         // Two tests (#775): can this cut pay for its marker, on the distiller's own
         // numbers; and is the whole reply still smaller than the input (#268, #269)?
-        if distilled_len + marker.len() < content.len()
+        if distilled_len + cost < content.len()
+            && distilled_len + marker.len() < content.len()
             && final_out.len() + marker.len() < content.len()
         {
             final_out.push_str(&marker);
@@ -920,10 +934,12 @@ pub fn process_payload(
             .host_session_id
             .clone()
             .or_else(|| {
-                session
-                    .as_ref()
-                    .and_then(|lock| lock.lock().ok())
-                    .map(|s| s.session_id.clone())
+                session.as_ref().map(|lock| {
+                    lock.lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .session_id
+                        .clone()
+                })
             })
             .unwrap_or_else(|| "unknown".to_string());
         s.record_distillation(
@@ -943,7 +959,8 @@ pub fn process_payload(
         );
 
         if let Some(ref sess) = session {
-            if let Ok(mut state) = sess.lock() {
+            {
+                let mut state = sess.lock().unwrap_or_else(|p| p.into_inner());
                 state.current_turn.session_id = state.session_id.clone();
                 state.current_turn.turn_number = state.command_count;
                 state.current_turn.timestamp = chrono::Utc::now().timestamp();
@@ -967,7 +984,7 @@ pub fn process_payload(
     // Count what the agent was handed: before the cap overstates, and a
     // passthrough keeps the host's untruncated bytes (#595 review, #566).
     if let Some(ref sess) = session
-        && let Ok(mut state) = sess.lock()
+        && let mut state = sess.lock().unwrap_or_else(|p| p.into_inner())
     {
         // Known approximations: `content` includes a 10-byte stderr separator on
         // about 10% of calls, and payloads over 2 MB (none recorded) are understated.
@@ -1017,7 +1034,7 @@ fn build_additional_context(
     let mut pressure_msg = None;
 
     if let Some(lock) = session
-        && let Ok(mut s) = lock.lock()
+        && let mut s = lock.lock().unwrap_or_else(|p| p.into_inner())
     {
         session_bytes_total = s
             .cumulative_input_bytes
@@ -1090,7 +1107,7 @@ fn build_additional_context(
 
     // Re-inject pinned files periodically under pressure.
     if let Some(lock) = session
-        && let Ok(mut s) = lock.lock()
+        && let mut s = lock.lock().unwrap_or_else(|p| p.into_inner())
         && crate::session::engram::should_reinject_pinned(
             &s.context_pressure,
             s.command_count,
@@ -2989,6 +3006,48 @@ INFO:jean.server:startup complete in 4.2s
             .expect("count")
     }
 
+    /// One scoring pass serves the distiller and the noise and error counts (#1218).
+    #[test]
+    fn counts_noise_on_the_session_scored_pass_as_the_unscored_one_did() {
+        let content = "error[E0432]: unresolved import `foo`\n\
+             --> src/main.rs:3:5\n\
+             warning: unused variable `x`\n\
+             Compiling dep v1.0.0\n\
+             \n\
+             Finished dev profile\n\
+             error: could not compile `app`\n";
+        let mut session = SessionState::new();
+        for _ in 0..5 {
+            session.add_hot_file("src/main.rs");
+        }
+        session.add_error("unresolved import");
+        let mode = crate::pipeline::SegmentationMode::Line;
+        let cmd = "cargo build";
+
+        let first = scorer::score_segments(content, mode, Some(&session), cmd);
+        let second = scorer::score_segments(content, mode, None, cmd);
+
+        assert!(
+            first.iter().any(|s| s.context_score > 0.0),
+            "fixture never exercises the session boost"
+        );
+        let critical = |segs: &[crate::pipeline::OutputSegment]| -> Vec<String> {
+            segs.iter()
+                .filter(|s| s.tier == crate::pipeline::SignalTier::Critical)
+                .map(|s| s.content.clone())
+                .collect()
+        };
+        assert!(
+            !critical(&second).is_empty(),
+            "fixture has no Critical line"
+        );
+        assert_eq!(critical(&first), critical(&second));
+        assert_eq!(
+            first.iter().filter(|s| is_noise(s)).count(),
+            second.iter().filter(|s| s.final_score() < 0.3).count()
+        );
+    }
+
     /// A declined reply books no saving (#566).
     #[test]
     fn a_dropped_reply_books_no_saving() {
@@ -3257,6 +3316,41 @@ src/distillers/system_ops.rs:849:                is_sensitive_key(key),
                 "{tool} must leave the raw payload recoverable"
             );
         }
+    }
+
+    /// Noise is judged on the segment's own score, never the session boost (#1218).
+    #[test]
+    fn judges_noise_without_the_session_boost() {
+        let seg = crate::pipeline::OutputSegment {
+            content: "Compiling dep v1.0.0 in src/main.rs".to_string(),
+            tier: crate::pipeline::SignalTier::Noise,
+            base_score: 0.25,
+            context_score: 0.1,
+            line_range: (1, 1),
+        };
+        assert!(is_noise(&seg));
+        assert!(
+            seg.final_score() >= 0.3,
+            "fixture's boost must cross the bar"
+        );
+    }
+
+    /// A cut the marker cannot pay for leaves no archive row behind (#1219).
+    #[test]
+    fn archives_nothing_when_the_marker_does_not_pay() {
+        let content: String = (0..20)
+            .map(|i| format!("line {i:02} of output\n"))
+            .collect();
+        let distilled: String = content.lines().take(19).map(|l| format!("{l}\n")).collect();
+        assert!(distilled.len() < content.len());
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = dir.path().join("omni.db");
+        let store = Arc::new(Store::open_path(&db).expect("store"));
+        let before = count(&db, "SELECT COUNT(*) FROM rewind_store");
+
+        assert!(archive_tool_reply(Some(&store), &content, distilled).is_none());
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM rewind_store"), before);
     }
 
     fn bash_response(stdout: &str) -> serde_json::Value {
