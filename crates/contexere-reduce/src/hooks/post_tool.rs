@@ -3318,6 +3318,23 @@ src/distillers/system_ops.rs:849:                is_sensitive_key(key),
         }
     }
 
+    /// Noise is judged on the segment's own score, never the session boost (#1218).
+    #[test]
+    fn judges_noise_without_the_session_boost() {
+        let seg = crate::pipeline::OutputSegment {
+            content: "Compiling dep v1.0.0 in src/main.rs".to_string(),
+            tier: crate::pipeline::SignalTier::Noise,
+            base_score: 0.25,
+            context_score: 0.1,
+            line_range: (1, 1),
+        };
+        assert!(is_noise(&seg));
+        assert!(
+            seg.final_score() >= 0.3,
+            "fixture's boost must cross the bar"
+        );
+    }
+
     /// A cut the marker cannot pay for leaves no archive row behind (#1219).
     #[test]
     fn archives_nothing_when_the_marker_does_not_pay() {
