@@ -23,6 +23,12 @@ pub const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);
 /// `safe_truncate`: this is the last step, so it has to say what it removed.
 pub const MAX_OUTPUT_BYTES: usize = 50_000;
 
+/// Newest entries a session transcript keeps. Its readers want the latest ones only:
+/// the interrupted-session notice (last pending entry, last pipe input) and
+/// `contexere session --transcript`. The whole file is rewritten on every event, so an
+/// unbounded list made write volume grow with the square of session length (#1217).
+pub const MAX_TRANSCRIPT_ENTRIES: usize = 100;
+
 /// The size at which Claude Code truncates a Bash result before the hook sees it.
 /// At about this size the host also keeps the raw output and discards the hook's
 /// reply, so a saving booked here never reached the model (#212).

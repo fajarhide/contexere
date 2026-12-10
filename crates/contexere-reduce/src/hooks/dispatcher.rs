@@ -13,7 +13,6 @@ struct HookPeeker {
 }
 
 pub fn run(store: Arc<Store>, session: Arc<Mutex<SessionState>>) -> anyhow::Result<()> {
-    let session_clone = session.clone();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let stdin = io::stdin();
         let mut input_str = String::new();
@@ -38,14 +37,8 @@ pub fn run(store: Arc<Store>, session: Arc<Mutex<SessionState>>) -> anyhow::Resu
         Ok(())
     })) {
         Ok(res) => res,
-        Err(_) => {
-            // Mark the transcript failed on panic, so the crash is recorded.
-            let guard = session_clone.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(mut transcript) = Transcript::load(&guard.session_id) {
-                let _ = transcript.mark_last_failed("process panicked during hook dispatch");
-            }
-            Ok(())
-        }
+        // `process_payload` already recorded a handler panic in the transcript (#1217).
+        Err(_) => Ok(()),
     }
 }
 
@@ -96,8 +89,9 @@ pub fn process_payload(
 
     let event_name = canonical_event(peeker.hook_event_name.as_deref().unwrap_or("PostToolUse"));
 
-    // Persist the payload before dispatching.
-    {
+    // One write per event (#1217): the entry is saved with its outcome after the
+    // handler, merged into the file under a lock, and a handler panic is caught below.
+    let mut transcript = {
         let guard = session.lock().unwrap_or_else(|p| p.into_inner());
         let cwd = std::env::current_dir()
             .map(|p| p.to_string_lossy().to_string())
@@ -105,11 +99,11 @@ pub fn process_payload(
         let mut transcript = Transcript::load_or_new(&guard.session_id, &cwd);
         // Hidden before it is kept, as the pipe path does (#1214).
         let scrubbed = scrub_payload(input_str);
-        let entry = TranscriptEntry::new_hook(event_name, &scrubbed);
-        let _ = transcript.append_entry(entry);
-    }
+        transcript.push_entry(TranscriptEntry::new_hook(event_name, &scrubbed));
+        transcript
+    };
 
-    let result = match event_name {
+    let dispatched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match event_name {
         "SessionStart" => {
             let cfg = session_start::SessionConfig::from_env();
             session_start::process_payload(input_str, store, cfg)
@@ -133,14 +127,18 @@ pub fn process_payload(
             post_tool::process_payload(input_str, Some(store), Some(session.clone()))
         }
         _ => None,
+    }));
+
+    let result = match dispatched {
+        Ok(result) => result,
+        Err(panic) => {
+            let _ = transcript.mark_last_failed("process panicked during hook dispatch");
+            std::panic::resume_unwind(panic);
+        }
     };
 
     let guard = session.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some(mut transcript) = Transcript::load(&guard.session_id) {
-        let output_str = result.as_deref().unwrap_or("(no output)");
-        let _ = transcript.mark_last_completed(output_str);
-        let _ = transcript.snapshot_state(&guard);
-    }
+    let _ = transcript.finish(result.as_deref().unwrap_or("(no output)"), &guard);
 
     result
 }
@@ -259,6 +257,105 @@ mod tests {
             assert!(!body.contains(&value), "field value stored");
         }
         assert!(saw_file, "no transcript written");
+    }
+
+    /// One event writes the transcript once, owner only (#1217).
+    #[test]
+    fn hook_event_writes_the_transcript_once() {
+        let (store, _dir) = get_store();
+        let tdir = tempdir().expect("tempdir");
+        crate::store::transcript::MOCK_TRANSCRIPT_DIR
+            .with(|d| *d.borrow_mut() = Some(tdir.path().to_path_buf()));
+        let session = Arc::new(Mutex::new(SessionState::new()));
+        let sid = session.lock().expect("lock").session_id.clone();
+        let event = json!({
+            "hook_event_name": "PostToolUseFailure",
+            "tool_name": "Bash",
+            "tool_input": { "command": "ls" },
+            "tool_response": { "stderr": "denied" }
+        })
+        .to_string();
+        process_payload(&event, store.clone(), session.clone());
+        crate::store::transcript::IO_COUNT.with(|c| *c.borrow_mut() = (0, 0, 0));
+        process_payload(&event, store, session);
+        let (reads, writes, _) = crate::store::transcript::IO_COUNT.with(|c| *c.borrow());
+        // The second read is `finish` merging under the lock (#1217).
+        assert_eq!((reads, writes), (2, 1));
+        let t = Transcript::load(&sid).expect("transcript");
+        assert_eq!(t.entries.len(), 2);
+        assert!(t.entries.iter().all(|e| !e.is_pending()));
+        assert!(t.session_state.is_some());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = tdir.path().join(format!("{sid}.json"));
+            let mode = std::fs::metadata(path).expect("meta").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    /// The cap holds through the dispatcher and keeps the newest entry (#1217).
+    #[test]
+    fn hook_transcript_stops_at_the_entry_cap() {
+        let (store, _dir) = get_store();
+        let tdir = tempdir().expect("tempdir");
+        crate::store::transcript::MOCK_TRANSCRIPT_DIR
+            .with(|d| *d.borrow_mut() = Some(tdir.path().to_path_buf()));
+        let session = Arc::new(Mutex::new(SessionState::new()));
+        let sid = session.lock().expect("lock").session_id.clone();
+        let cap = crate::guard::limits::MAX_TRANSCRIPT_ENTRIES;
+        for i in 0..cap + 3 {
+            let event = json!({
+                "hook_event_name": "PostToolUseFailure",
+                "tool_name": "Bash",
+                "tool_input": { "command": format!("step-{i}") },
+                "tool_response": { "stderr": "denied" }
+            });
+            process_payload(&event.to_string(), store.clone(), session.clone());
+        }
+        let t = Transcript::load(&sid).expect("transcript");
+        assert_eq!(t.entries.len(), cap);
+        assert!(t.entries[0].payload.contains("step-3\""));
+        assert!(
+            t.entries[cap - 1]
+                .payload
+                .contains(&format!("step-{}\"", cap + 2))
+        );
+    }
+
+    /// Transcript I/O over a long session. Run with `--ignored --nocapture` (#1217).
+    #[test]
+    #[ignore]
+    fn bench_transcript_io_over_long_session() {
+        let (store, _dir) = get_store();
+        let tdir = tempdir().expect("tempdir");
+        crate::store::transcript::MOCK_TRANSCRIPT_DIR
+            .with(|d| *d.borrow_mut() = Some(tdir.path().to_path_buf()));
+        let session = Arc::new(Mutex::new(SessionState::new()));
+        crate::store::transcript::IO_COUNT.with(|c| *c.borrow_mut() = (0, 0, 0));
+        let start = std::time::Instant::now();
+        for i in 0..1000 {
+            let mut out = format!("build step {i}\n");
+            for j in 0..60 {
+                out.push_str(&format!("compiling crate_{j} v0.{i}.{j}\n"));
+            }
+            let input = json!({
+                "tool_name": "Bash",
+                "tool_input": { "command": format!("cargo build -p c{i}") },
+                "tool_response": { "content": out }
+            });
+            process_payload(&input.to_string(), store.clone(), session.clone());
+        }
+        let (reads, writes, bytes) = crate::store::transcript::IO_COUNT.with(|c| *c.borrow());
+        let file_bytes: u64 = std::fs::read_dir(tdir.path())
+            .expect("dir")
+            .flatten()
+            .map(|f| f.metadata().map(|m| m.len()).unwrap_or(0))
+            .sum();
+        println!(
+            "bench_1217 events=1000 reads={reads} writes={writes} bytes_written={bytes} final_file_bytes={file_bytes} wall_ms={}",
+            start.elapsed().as_millis()
+        );
     }
 
     #[test]
