@@ -38,7 +38,7 @@ Contexere loại bỏ những gì model không cần, trước khi model đọc.
 - Agent đọc lại một tệp đã đọc: gửi một dòng kèm handle thay vì gửi lại cả tệp.
 - Chạy build hoặc test nhiều nhiễu: giữ kết quả và lỗi, bỏ nhiễu tiến trình.
 - In ra token hoặc mật khẩu trong output mà nó viết lại: thay bằng `[REDACTED]` trước khi model nhìn thấy.
-- Lệnh thất bại: chuyển tiếp đúng như đã in, để lỗi thật đến được agent. Thông tin xác thực do lệnh thất bại in ra cũng đến được agent.
+- Lệnh thất bại: chuyển tiếp đúng như đã in, để lỗi thật đến được agent. Trên hầu hết các đường, output của lệnh thất bại được che như mọi output khác (`contexere exec`, MCP `contexere_run`, post-tool hook). Lỗ hổng nằm ở Claude Code: exit code khác 0 kích hoạt `PostToolUseFailure`, handler của nó không thể viết lại output của host, và Claude Code không có pre-hook rewrite, nên thông tin xác thực do lệnh thất bại in ra ở đó vẫn đến được agent.
 - Đọc JSON, YAML hoặc CSV: giữ nguyên từng byte.
 - `contexere doctor` kiểm tra Hook của từng agent có chạy và có che thông tin nhạy cảm hay không.
 
