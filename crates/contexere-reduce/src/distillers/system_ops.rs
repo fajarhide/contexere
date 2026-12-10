@@ -503,7 +503,8 @@ fn looks_like_count(value: &str) -> bool {
     };
     let mut parts = v.split(',');
     let first = parts.next().unwrap_or_default();
-    (count(first) || pair(first)) && parts.all(pair)
+    // The leading count is required: without it `pass=Winter=2026` reads as a pair.
+    count(first) && parts.all(pair)
 }
 
 /// A bare `pass`, more often a counter than a credential; `DB_PASS` stays strong.
@@ -2916,6 +2917,9 @@ mod tests {
                 format!("{}=1,{}", "a".repeat(3), "Zq7".repeat(8)),
                 format!("{}={}", "ghp_", "A1b2".repeat(9)),
                 format!("8,{}", "k3Y9".repeat(6)),
+                // A password holding `=` reads like a pair, so a leading count is required.
+                format!("\"{}={}\"", "Winter", "2026"),
+                format!("{}={}", "Winter", "2026"),
             ] {
                 assert!(
                     redact_assignment(key, &value).is_some(),
