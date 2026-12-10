@@ -340,10 +340,14 @@ impl<'a> Ledger<'a> {
         // `split_inclusive`, not `lines()`, so CRLF payloads come back byte-exact.
         let lines: Vec<&str> = text.split_inclusive('\n').collect();
         let hashes: Vec<String> = lines.iter().map(|l| line_key(l)).collect();
+        let whole = whole_key(&hashes);
 
         // Session first: a line in both is one the reader holds. No age bound, since
-        // the reader holds those bytes however old.
-        let in_session = self.store.ledger_seen(&self.scope, &hashes, 0);
+        // the reader holds those bytes however old. The whole-reply key rides along.
+        let mut probe = hashes.clone();
+        probe.push(whole.clone());
+        let in_session = self.store.ledger_seen(&self.scope, &probe, 0);
+        let whole_seen = in_session.contains_key(&whole);
         // The project scope is age-bounded: a day-old sighting is a stale bet (#795).
         let fresh_enough =
             chrono::Utc::now().timestamp() - crate::guard::limits::PROJECT_SIGHTING_MAX_AGE_SECS;
@@ -409,7 +413,7 @@ impl<'a> Ledger<'a> {
         // Project against earlier commands only, so the result is deterministic; a
         // repeat inside this payload is already in front of the agent.
         let projected = self
-            .substitute(&lines, &hashes, &origin_of)
+            .substitute(&lines, &hashes, &origin_of, whole_seen)
             .filter(|s| s.view.len() < text.len());
 
         // Decided before recording: a renumbering host drops a split view, and the
@@ -437,7 +441,8 @@ impl<'a> Ledger<'a> {
                 .filter(|(i, _)| !folded.contains(i))
                 .map(|(_, h)| h.clone())
                 .collect(),
-            None => hashes.clone(),
+            // Delivered verbatim, so this reply as a whole is now in front of the agent.
+            None => probe,
         };
         // Tally what the folds drew on before the write below makes every line look
         // like this session's (#533).
@@ -529,6 +534,7 @@ impl<'a> Ledger<'a> {
         lines: &[&str],
         hashes: &[String],
         origin_of: &dyn Fn(&String) -> Option<Seen>,
+        whole_seen: bool,
     ) -> Option<Substitution> {
         let runs = group_runs(hashes, origin_of);
         if !runs.iter().any(|r| r.seen.is_some()) {
@@ -604,6 +610,14 @@ impl<'a> Ledger<'a> {
                     .is_some_and(|s| !matches!(s.source, SourceOfSighting::ThisCommandAgain))
             })
         {
+            return None;
+        }
+
+        // Folding every line hands the agent markers only, which claims it saw this
+        // reply. Each line being seen somewhere is not that: a new mix and order of
+        // known lines read as "identical" (#1237). Only a reply delivered whole
+        // before may fold whole; otherwise it goes out verbatim.
+        if !whole_seen && planned.iter().all(|&fold| fold) {
             return None;
         }
 
@@ -819,6 +833,13 @@ fn names_line_numbers(arg: &str) -> bool {
 /// YAML and Python, and a reindented block was folded as identical (#1007).
 pub fn line_key(line: &str) -> String {
     crate::util::text::short_hash(line.trim_end())
+}
+
+/// The key for a whole reply, its line keys in order, recorded only when the
+/// reply was delivered verbatim (#1237). The NUL prefix keeps it apart from any
+/// `line_key`, which hashes a single line.
+fn whole_key(hashes: &[String]) -> String {
+    crate::util::text::short_hash(&format!("\0whole\0{}", hashes.join("\n")))
 }
 
 #[cfg(test)]
@@ -1708,6 +1729,77 @@ mod tests {
             .project(&format!("{}{crlf}", fresh_block("crlf")))
             .expect("the same lines with CRLF still fold");
         assert!(same.contains("lines identical"), "{same}");
+    }
+
+    /// The classifier rerun of #1237: a first run with every row both ways, then a
+    /// new mix of those same rows. Returns (first, second).
+    fn classifier_runs() -> (String, String) {
+        let row = |ok: bool, i: usize| {
+            format!(
+                "{{\"ok\": {ok}}}      | headline number {i} about a football club and some extra words\n"
+            )
+        };
+        let rows = |ok: bool, r: std::ops::RangeInclusive<usize>| -> String {
+            r.map(|i| row(ok, i)).collect()
+        };
+        let first = format!("6\n{}{}done\n", rows(true, 1..=8), rows(false, 1..=8));
+        let mix = format!("{}{}", rows(false, 1..=4), rows(true, 5..=8));
+        let second = format!("6\n{mix}{mix}done\n");
+        assert!(second.len() > MIN_WHOLE_OUTPUT_FOLD, "{}", second.len());
+        (first, second)
+    }
+
+    /// Every line of a reply seen before, but never this mix and order, is not
+    /// "identical" to anything (#1237): the classifier rerun with new answers.
+    #[test]
+    fn delivers_a_new_mix_of_known_lines_as_new() {
+        let (store, _d) = temp_store();
+        let (first, second) = classifier_runs();
+        Ledger::new(&store, "s1")
+            .from("cat cx-head cx.txt; echo done")
+            .project(&first);
+        let view = Ledger::new(&store, "s1")
+            .from("cat cx-head cx.txt; echo done")
+            .project(&second);
+        assert!(view.is_none(), "a new reply was folded: {view:?}");
+    }
+
+    /// Once that new mix went out whole, sending it again is genuinely identical (#1237).
+    #[test]
+    fn folds_a_new_mix_once_it_was_delivered_whole() {
+        let (store, _d) = temp_store();
+        let (first, second) = classifier_runs();
+        for reply in [&first, &second] {
+            Ledger::new(&store, "s1")
+                .from("cat cx-head cx.txt; echo done")
+                .project(reply);
+        }
+        let again = Ledger::new(&store, "s1")
+            .from("cat cx-head cx.txt; echo done")
+            .project(&second)
+            .expect("a verbatim repeat still folds");
+        assert!(again.contains("identical to the 18 lines"), "{again}");
+    }
+
+    /// The same for a file built from lines another file showed, read with the
+    /// Read tool to check an edit (#1237 comment).
+    #[test]
+    fn delivers_a_file_made_of_moved_lines_as_new() {
+        let (store, _d) = temp_store();
+        let line =
+            |i: usize| format!("export function parseMessageField{i}(raw: string): Field {{\n");
+        let old: String = (0..40).map(line).collect();
+        let moved: String = (10..30).rev().chain(0..10).map(line).collect();
+
+        Ledger::new(&store, "s1")
+            .tool("Read")
+            .from("src/a/reader.ts")
+            .project(&old);
+        let view = Ledger::new(&store, "s1")
+            .tool("Read")
+            .from("src/b/message.ts")
+            .project(&moved);
+        assert!(view.is_none(), "a new file was folded: {view:?}");
     }
 
     /// A `Read` window lives in `offset`/`limit`, not the path, so only the flag

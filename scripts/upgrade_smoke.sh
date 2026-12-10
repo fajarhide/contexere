@@ -6,7 +6,8 @@
 # Installs the old release in an empty HOME, runs `contexere init --all`, records a
 # store with a real fold, then copies that HOME twice. The same payloads go
 # through the hook command the old `init` wrote, once with the old binary in place
-# and once with the new one, and the replies must match byte for byte. 0.9.0
+# and once with the new one, and the replies must match byte for byte, except
+# a whole-reply fold the new binary may deliver verbatim once (#1237). 0.9.0
 # renames omni.db, so a downgrade starts empty and is not tested.
 set -euo pipefail
 
@@ -136,6 +137,30 @@ for d in out-old out-new; do
         -e 's/-?[0-9.]+ [KM]?B this call/N this call/; s/[0-9]+% compression/N% compression/' "$ROOT/$d"/*.json
     rm -f "$ROOT/$d"/*.bak
 done
+# The one intended difference (#1237): a reply folds whole only when that same
+# reply was delivered before, and the old store holds no record of whole
+# replies. So a reply the old release folded as "identical" may now go out
+# verbatim once. It must be exactly the lines the old marker stood for: the new
+# reply delivers the payload's own stdout (no reply at all, or an updated
+# stdout equal to it), and the old handle retrieves to those same bytes. The
+# old reply is then copied over the new one so the diff below checks the rest.
+i=0
+for c in "${CALLS[@]}"; do
+  old="$ROOT/out-old/$i.json" new="$ROOT/out-new/$i.json" input="$ROOT/in/${c#*:}"
+  if ! cmp -s "$old" "$new" && grep -q 'identical to the [0-9]* lines already shown' "$old"; then
+    h=$(grep -o 'retrieve [0-9a-f]\{16\}' "$old" | head -1 | cut -d' ' -f2)
+    as new "$ROOT/home-new" contexere retrieve "$h" </dev/null > "$ROOT/retrieved-$i.txt" 2>/dev/null || fail "new binary: contexere retrieve $h"
+    python3 -I - "$new" "$input" "$ROOT/retrieved-$i.txt" <<'PY' || fail "reply $i is not the verbatim payload the old fold stood for"
+import json, sys
+reply, payload, retrieved = (open(p).read() for p in sys.argv[1:4])
+delivered = json.loads(reply)["hookSpecificOutput"]["updatedToolOutput"]["stdout"] if reply.strip() else payload
+sys.exit(0 if delivered == payload and retrieved == payload else 1)
+PY
+    echo "upgrade: reply $i went out verbatim where 0.8 folded it whole (#1237)"
+    cp "$old" "$new"
+  fi
+  i=$((i + 1))
+done
 diff -r "$ROOT/out-old" "$ROOT/out-new" || fail "hook replies differ after the upgrade"
 grep -q 'REDACTED' "$ROOT/out-new/3.json" || fail "the credential was not redacted"
 HANDLE=$(grep -o 'retrieve [0-9a-f]\{16\}' "$ROOT/out-new/1.json" | head -1 | cut -d' ' -f2)
@@ -168,6 +193,8 @@ cmds = [h["command"] for g in s["hooks"]["PostToolUse"] for h in g["hooks"] if "
 if len(cmds) != 1 or "/omni " in cmds[0] + " ":
     sys.exit("post-hook after contexere init: %r" % cmds)' "$ROOT/home-init" || fail "contexere init did not replace the old post-hook"
 HOOK2=$(hook_cmd "$ROOT/home-init")
+# The first sighting under the new binary goes out verbatim (#1237); the repeat folds.
+payload "cat file.txt" "$ROOT/in/file.txt" | (cd "$ROOT/work" && as new "$ROOT/home-init" sh -c "$HOOK2") >/dev/null
 payload "cat file.txt" "$ROOT/in/file.txt" | (cd "$ROOT/work" && as new "$ROOT/home-init" sh -c "$HOOK2") | grep -q 'retrieve' || fail "the replaced hook did not fold"
 echo "init: contexere init replaced the old hook with $HOOK2"
 
