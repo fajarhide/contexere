@@ -2,7 +2,6 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::io::Read;
-use std::sync::{Arc, Mutex};
 
 #[derive(Deserialize)]
 struct PreHookInput {
@@ -48,12 +47,12 @@ struct HookSpecificOutput {
     updated_input: ToolInput,
 }
 
-/// No store: the in-memory turn is all `omni stats` reads (#270).
-pub fn run(session: Option<Arc<Mutex<crate::pipeline::SessionState>>>) -> Result<()> {
+/// No store and no session: the pre-hook only rewrites or denies, and opens no database (#270, #1216).
+pub fn run() -> Result<()> {
     let mut buffer = String::new();
     std::io::stdin().read_to_string(&mut buffer)?;
 
-    if let Some(output_json) = process_payload(&buffer, session) {
+    if let Some(output_json) = process_payload(&buffer) {
         println!("{}", output_json);
         std::process::exit(0);
     }
@@ -86,10 +85,7 @@ fn in_linked_worktree(cwd: &str) -> bool {
         .is_some_and(|g| g.is_file())
 }
 
-fn process_payload(
-    input_str: &str,
-    session: Option<Arc<Mutex<crate::pipeline::SessionState>>>,
-) -> Option<String> {
+fn process_payload(input_str: &str) -> Option<String> {
     let parsed: PreHookInput = serde_json::from_str(input_str).ok()?;
     let cmd_str = parsed.tool_input.command.as_ref()?;
 
@@ -165,89 +161,7 @@ fn process_payload(
         return serde_json::to_string(&output).ok();
     }
 
-    // Hints for read and search commands.
-    if let Some(target_file) = extract_target_file(cmd_str)
-        && let Some(ref lock) = session
-        && let Ok(mut state) = lock.lock()
-    {
-        let count = state.hot_files.get(&target_file).copied().unwrap_or(0);
-
-        let size_bytes = std::fs::metadata(&target_file)
-            .map(|m| m.len())
-            .unwrap_or(0);
-        // The metadata length, not a quarter of it (#589).
-
-        state.current_turn.session_id = state.session_id.clone();
-        state.current_turn.turn_number = state.command_count;
-        state.current_turn.timestamp = chrono::Utc::now().timestamp();
-        state.current_turn.file_read_bytes += size_bytes;
-
-        if count > 0 {
-            state.current_turn.has_duplicate_file_reads = true;
-            if !state.current_turn.duplicate_files.contains(&target_file) {
-                state.current_turn.duplicate_files.push(target_file.clone());
-            }
-        }
-
-        if size_bytes > state.current_turn.largest_single_read.1 {
-            state.current_turn.largest_single_read = (target_file.clone(), size_bytes);
-        }
-    }
-
     None
-}
-
-fn extract_target_file(cmd: &str) -> Option<String> {
-    let parts: Vec<&str> = cmd.split_whitespace().collect();
-    if parts.is_empty() {
-        return None;
-    }
-    match parts[0] {
-        "cat" | "head" | "tail" => parts.get(1).map(|s| s.to_string()),
-        "grep" | "rg" => {
-            // Naive: the last non-flag argument.
-            parts
-                .last()
-                .filter(|s| !s.starts_with('-'))
-                .map(|s| s.to_string())
-        }
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod context_breakdown_589 {
-    use super::*;
-
-    /// The turn holds the file's real size (#589).
-    #[test]
-    fn a_read_adds_the_files_real_size_to_the_turn() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("notes.txt");
-        let body = "x".repeat(4_096);
-        std::fs::write(&path, &body).expect("write fixture");
-        let on_disk = std::fs::metadata(&path).expect("metadata").len();
-        assert_eq!(
-            on_disk, 4_096,
-            "the fixture is not the size the test assumes"
-        );
-
-        let session = Arc::new(Mutex::new(crate::pipeline::SessionState::new()));
-        let payload = serde_json::json!({
-            "session_id": "breakdown-589",
-            "tool_name": "Bash",
-            "tool_input": {"command": format!("cat {}", path.display())},
-        })
-        .to_string();
-
-        let _ = process_payload(&payload, Some(session.clone()));
-
-        let recorded = session.lock().expect("lock").current_turn.file_read_bytes;
-        assert_eq!(
-            recorded, on_disk,
-            "the turn recorded a derived figure rather than the size it measured"
-        );
-    }
 }
 
 #[cfg(test)]
@@ -271,13 +185,13 @@ mod subagent_scope_581 {
             v.to_string()
         };
 
-        let main = process_payload(&payload(None), None).unwrap_or_default();
+        let main = process_payload(&payload(None)).unwrap_or_default();
         assert!(
             main.contains("--session parent-1"),
             "the main agent's scope must stay the bare session id: {main}"
         );
 
-        let sub = process_payload(&payload(Some("agent-9")), None).unwrap_or_default();
+        let sub = process_payload(&payload(Some("agent-9"))).unwrap_or_default();
         assert!(
             sub.contains("--session parent-1/agent-9"),
             "the subagent's scope never reached the rewritten child: {sub}"
@@ -304,7 +218,7 @@ mod tests {
     #[test]
     fn denies_reading_a_credential_source_and_names_what_to_run() {
         let payload = r#"{"tool_input":{"command":"cat .env"}}"#;
-        let reply = process_payload(payload, None).expect("a denial");
+        let reply = process_payload(payload).expect("a denial");
         let v: serde_json::Value = serde_json::from_str(&reply).expect("json");
         assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
         let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
@@ -319,7 +233,7 @@ mod tests {
     #[test]
     fn denies_in_gemini_shape_for_before_tool() {
         let payload = r#"{"hook_event_name":"BeforeTool","tool_input":{"command":"cat .env"}}"#;
-        let reply = process_payload(payload, None).expect("a denial");
+        let reply = process_payload(payload).expect("a denial");
         let v: serde_json::Value = serde_json::from_str(&reply).expect("json");
         assert_eq!(v["decision"], "deny");
     }
@@ -327,7 +241,7 @@ mod tests {
     #[test]
     fn leaves_loading_a_source_alone() {
         let payload = r#"{"tool_input":{"command":". .env && ./run.sh"}}"#;
-        let reply = process_payload(payload, None).unwrap_or_default();
+        let reply = process_payload(payload).unwrap_or_default();
         assert!(!reply.contains("deny"), "{reply}");
     }
     use serde_json::json;
@@ -345,7 +259,7 @@ mod tests {
             "cwd": "/tmp"
         });
 
-        let out = process_payload(&payload.to_string(), None)
+        let out = process_payload(&payload.to_string())
             .expect("a rewritable command must produce a reply");
         let v: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
 
@@ -373,7 +287,7 @@ mod tests {
         std::fs::write(wt.join(".git"), "gitdir: /elsewhere\n").unwrap();
         let reply = |cwd: &std::path::Path, cmd: &str| {
             let payload = json!({"turn_id": "turn-1", "tool_input": {"command": cmd}, "cwd": cwd});
-            process_payload(&payload.to_string(), None)
+            process_payload(&payload.to_string())
         };
 
         assert_eq!(reply(&wt.join("src"), "git checkout -b fix/x"), None);
@@ -394,7 +308,7 @@ mod tests {
             "cwd": "/tmp"
         });
 
-        let out = process_payload(&payload.to_string(), None)
+        let out = process_payload(&payload.to_string())
             .expect("a rewritable command must produce a reply");
         let v: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
         let h = &v["hookSpecificOutput"];
@@ -428,7 +342,7 @@ mod tests {
                     "tool_input": {"command": command},
                 })
                 .to_string();
-                assert_eq!(process_payload(&input, None), None, "{command}");
+                assert_eq!(process_payload(&input), None, "{command}");
             }
         }
     }
@@ -442,7 +356,7 @@ mod tests {
         })
         .to_string();
 
-        let output = process_payload(&input, None);
+        let output = process_payload(&input);
         assert!(output.is_none());
     }
 
@@ -456,6 +370,6 @@ mod tests {
         })
         .to_string();
 
-        assert!(process_payload(&input, None).is_none());
+        assert!(process_payload(&input).is_none());
     }
 }

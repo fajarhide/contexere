@@ -285,10 +285,9 @@ fn main() {
         }
 
         Mode::PreHook => {
-            // No store: the pre-hook never needed the database (#270), and skipping
-            // it keeps SQLite off this hook's path.
-            let (_, session) = init_globals();
-            if let Err(e) = hooks::pre_tool::run(session) {
+            // No `init_globals()`: the pre-hook keeps no state, and opening SQLite here
+            // spent the hook's time budget on every Bash call (#270, #1216).
+            if let Err(e) = hooks::pre_tool::run() {
                 eprintln!("[contexere] Pre-Hook error: {}", e);
                 std::process::exit(1);
             }
