@@ -43,7 +43,7 @@ Contexere takes out what the model does not need, before the model reads it. Not
 - Reads a file the agent already read: sends one line with a handle instead of the file again.
 - Runs a noisy build or test: keeps the result and the failures, drops the progress noise.
 - Prints a token or password in output it rewrites: replaces it with `[REDACTED]` before the model sees it.
-- Fails a command: passes it through as printed, so the real error reaches the agent. A credential printed by a failing command reaches the agent too.
+- Fails a command: passes it through as printed, so the real error reaches the agent. Most paths redact a failing command's output like any other (`contexere exec`, MCP `contexere_run`, the post-tool hook). The gap is Claude Code: a nonzero exit fires `PostToolUseFailure`, whose handler cannot rewrite the host's output, and Claude Code gets no pre-hook rewrite, so a credential printed by a failing command there reaches the agent.
 - Reads JSON, YAML or CSV: leaves it byte for byte.
 - `contexere doctor` checks that each agent's hooks fire and redact. `--mcp` starts each stdio MCP server and checks it answers, and it reads whether Claude Code and Codex have their own key masking turned on (a setting, not proof the keys stay hidden).
 - `contexere scan` lists the keys your agents already sent to the AI, by fingerprint, never the key itself.

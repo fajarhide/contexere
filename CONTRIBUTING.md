@@ -102,7 +102,7 @@ mean emitting a cheerful summary. A distiller that parsed nothing returning
 ## The pipeline
 
 ```
-Read → Guard → Score → Collapse → Distill → Persist
+Read → Guard → Score → Distill (Collapse as fallback) → Persist
 ```
 
 **Guard** classifies the payload with `pipeline::format::sniff`. JSON, YAML, CSV or
@@ -113,9 +113,10 @@ IO. `semantic::is_critical` runs before any distiller, so when a distiller misbe
 probe the segment tiers first.
 
 **Collapse** turns runs of near-identical lines into `[N similar lines collapsed]`.
-It runs **before** Distill, so distillers are fed collapse markers rather than raw
-output. Collapse mode is picked by specificity: a `kubectl … | grep` payload takes the
-Infra path, not the Log path.
+Since #116 the post-tool hook distills the raw output first, and Collapse is the
+fallback when the distilled result does not beat the guardrail. Collapse mode is
+picked by specificity: a `kubectl … | grep` payload takes the Infra path, not the
+Log path.
 
 **Distill** picks a distiller via `registry::resolve_profile(command)` and runs it. The
 TOML layer that used to short-circuit this stage was retired in 0.7.4, so the Rust code
@@ -140,7 +141,7 @@ crates/contexere-reduce/src/     the library, crate name `contexere` (#948)
 ├── lib.rs           library re-exports, so the crate is testable
 ├── agents/          one file per host: claude, cursor, codex, hermes, pi, …
 ├── cli/             one file per subcommand
-├── distillers/      10 content filters
+├── distillers/      10 modules (8 implement `Distiller`; readfile and search are free functions)
 ├── guard/           safety, limits, trust bounds, env hygiene
 ├── hooks/           entry points and the dispatcher
 ├── ledger/          cross-turn line dedup
@@ -184,7 +185,7 @@ impl Distiller for MyDistiller {
 
 `Option`, and that is the design. Return `None` the moment you are not sure you parsed
 the input; the caller then hands back raw bytes. The invariant lives in the trait
-rather than in each author remembering, so it holds for all 12 by construction.
+rather than in each author remembering, so it holds for all 8 by construction.
 
 2. Register in `crates/contexere-reduce/src/distillers/mod.rs`, and put the routing in `registry.rs`.
 3. Add a realistic fixture in `tests/fixtures/`. Real output from the real tool.
