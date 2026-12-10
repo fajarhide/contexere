@@ -486,15 +486,25 @@ fn looks_like_plain_identifier(value: &str) -> bool {
         })
 }
 
-/// A count (`3`, `3/10`) is a score, not a secret. Narrower than the identifier
-/// rule, which would pass `hunter2` (#559).
+/// A count (`3`, `3/10`) is a score, not a secret, and so is a run of them:
+/// `8,skipping=1`, a leading count then `key=number` pairs. Narrower than the
+/// identifier rule, which would pass `hunter2` (#559, #1232).
 fn looks_like_count(value: &str) -> bool {
     let v = value.trim().trim_matches(['"', '\'']).trim();
     let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
-    match v.split_once('/') {
+    let count = |s: &str| match s.split_once('/') {
         Some((done, total)) => digits(done) && digits(total),
-        None => digits(v),
-    }
+        None => digits(s),
+    };
+    let pair = |s: &str| {
+        s.split_once('=').is_some_and(|(k, n)| {
+            !k.is_empty() && k.chars().all(|c| c.is_ascii_alphabetic() || c == '_') && count(n)
+        })
+    };
+    let mut parts = v.split(',');
+    let first = parts.next().unwrap_or_default();
+    // The leading count is required: without it `pass=Winter=2026` reads as a pair.
+    count(first) && parts.all(pair)
 }
 
 /// A bare `pass`, more often a counter than a credential; `DB_PASS` stays strong.
@@ -2876,6 +2886,8 @@ mod tests {
             ("fail", "3/3"),
             ("passed", "3/3"),
             ("PASS", "$((PASS + 1))"),
+            ("pass", "8,skipping=1"),
+            ("PASS", "8,skipped=1,failed=0"),
         ] {
             assert_eq!(
                 redact_assignment(key, value),
@@ -2897,6 +2909,34 @@ mod tests {
                 "{key}={value} is a credential and was delivered in full"
             );
         }
+
+        // Built at runtime so no key-shaped literal sits in the source (#1232).
+        for key in ["pass", "PASS"] {
+            for value in [
+                format!("{},{}", "x".repeat(12), "9".repeat(12)),
+                format!("{}=1,{}", "a".repeat(3), "Zq7".repeat(8)),
+                format!("{}={}", "ghp_", "A1b2".repeat(9)),
+                format!("8,{}", "k3Y9".repeat(6)),
+                // A password holding `=` reads like a pair, so a leading count is required.
+                format!("\"{}={}\"", "Winter", "2026"),
+                format!("{}={}", "Winter", "2026"),
+            ] {
+                assert!(
+                    redact_assignment(key, &value).is_some(),
+                    "a secret after a count was delivered in full under {key}"
+                );
+            }
+        }
+
+        // Only the bare key is a counter.
+        assert!(redact_assignment("db_pass", "8,skipping=1").is_some());
+    }
+
+    /// The four lines of #1232: a counter with `key=number` pairs is kept at line start.
+    #[test]
+    fn keeps_a_pass_counter_with_pairs_at_line_start() {
+        let text = "pass=8,skipping=1\npass=15\nresult: pass=8,skipping=1\nfail=1,pass=14";
+        assert_eq!(redact_sensitive_assignments(text), None);
     }
 
     #[test]
