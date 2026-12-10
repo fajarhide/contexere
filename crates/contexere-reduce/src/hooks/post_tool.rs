@@ -184,8 +184,13 @@ fn archive_tool_reply(
     if distilled.len() >= content.len() {
         return Some(distilled);
     }
-    // No banner: the distilled string is the reply.
-    let (marker, _hash) = rewind_marker(store, content, distilled.lines().count(), distilled.len());
+    // No banner: the distilled string is the reply. Priced before archiving, so a
+    // cut the marker cannot pay for leaves no row behind (#1219).
+    let lines = distilled.lines().count();
+    if distilled.len() + rewind_marker_cost(content, lines, distilled.len()) >= content.len() {
+        return None;
+    }
+    let (marker, _hash) = rewind_marker(store, content, lines, distilled.len());
     (distilled.len() + marker.len() < content.len()).then(|| distilled + &marker)
 }
 
@@ -852,13 +857,19 @@ pub fn process_payload(
     // (#271), after routing, so a passthrough never archives. On the distiller's
     // length, not the ledger's (#519).
     if route != Route::Passthrough && distilled_len < content.len() {
-        let (marker, hash) =
-            rewind_marker(store.as_ref(), &content, distilled_lines, distilled_len);
+        // Priced before archiving, so a cut that cannot pay leaves no row (#1219).
+        let cost = rewind_marker_cost(&content, distilled_lines, distilled_len);
+        let (marker, hash) = if distilled_len + cost < content.len() {
+            rewind_marker(store.as_ref(), &content, distilled_lines, distilled_len)
+        } else {
+            (String::new(), String::new())
+        };
         rewind_hash = hash;
 
         // Two tests (#775): can this cut pay for its marker, on the distiller's own
         // numbers; and is the whole reply still smaller than the input (#268, #269)?
-        if distilled_len + marker.len() < content.len()
+        if distilled_len + cost < content.len()
+            && distilled_len + marker.len() < content.len()
             && final_out.len() + marker.len() < content.len()
         {
             final_out.push_str(&marker);
@@ -3294,6 +3305,22 @@ src/distillers/system_ops.rs:849:                is_sensitive_key(key),
                 "{tool} must leave the raw payload recoverable"
             );
         }
+    }
+
+    /// A cut the marker cannot pay for leaves no archive row behind (#1219).
+    #[test]
+    fn archives_nothing_when_the_marker_does_not_pay() {
+        let content: String = (0..20).map(|i| format!("line {i:02} of output\n")).collect();
+        let distilled: String = content.lines().take(19).map(|l| format!("{l}\n")).collect();
+        assert!(distilled.len() < content.len());
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db = dir.path().join("omni.db");
+        let store = Arc::new(Store::open_path(&db).expect("store"));
+        let before = count(&db, "SELECT COUNT(*) FROM rewind_store");
+
+        assert!(archive_tool_reply(Some(&store), &content, distilled).is_none());
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM rewind_store"), before);
     }
 
     fn bash_response(stdout: &str) -> serde_json::Value {
