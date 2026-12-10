@@ -168,6 +168,12 @@ fn rewind_marker_text(content: &str, kept_lines: usize, kept_bytes: usize, hash:
     }
 }
 
+/// Noise on the segment's own score. The session boost is left out, as when the
+/// count was taken from a pass scored without a session (#1218).
+fn is_noise(seg: &crate::pipeline::OutputSegment) -> bool {
+    seg.base_score.clamp(0.0, 1.0) < 0.3
+}
+
 /// What a non-Bash arm hands back after the rewind rule (#273). `None` keeps the
 /// host's bytes when the marker would cost more than the cut (#268, #269).
 fn archive_tool_reply(
@@ -651,20 +657,20 @@ pub fn process_payload(
 
     let session_guard = session.as_ref().and_then(|l| l.lock().ok());
     let mut collapse_savings_data = None;
+    // The chain resolver and the scoring, once; the noise count and the error
+    // capture below read the same segments (#1218).
+    let profile = crate::pipeline::registry::resolve_profile_for_chain(clean_command);
+    // Distill the raw output, never collapse markers (#116).
+    let check_segments = scorer::score_segments(
+        &content,
+        profile.segmentation,
+        session_guard.as_deref(),
+        clean_command,
+    );
     let (final_out, filter_name) = {
-        // The chain resolver, once.
-        let profile = crate::pipeline::registry::resolve_profile_for_chain(clean_command);
-
-        // Distill the raw output, never collapse markers (#116).
-        let segments = scorer::score_segments(
-            &content,
-            profile.segmentation,
-            session_guard.as_deref(),
-            clean_command,
-        );
-
+        let segments = &check_segments;
         let distilled = crate::distillers::distill_with_command(
-            &segments,
+            segments,
             &content,
             clean_command,
             session_guard.as_deref(),
@@ -766,15 +772,7 @@ pub fn process_payload(
         final_out = restored.clone();
     }
 
-    // The same chain resolver as above, or a chain records a profile that never ran (#339).
-    let profile = crate::pipeline::registry::resolve_profile_for_chain(clean_command);
-    let check_segments =
-        scorer::score_segments(&content, profile.segmentation, None, clean_command);
-
-    let noise_count = check_segments
-        .iter()
-        .filter(|s| s.final_score() < 0.3)
-        .count();
+    let noise_count = check_segments.iter().filter(|s| is_noise(s)).count();
 
     if let Some(ref lock) = session
         && let Ok(mut state) = lock.lock()
@@ -2987,6 +2985,45 @@ INFO:jean.server:startup complete in 4.2s
             .expect("open recorded db")
             .query_row(sql, [], |r| r.get(0))
             .expect("count")
+    }
+
+    /// One scoring pass serves the distiller and the noise and error counts (#1218).
+    #[test]
+    fn counts_noise_on_the_session_scored_pass_as_the_unscored_one_did() {
+        let content = "error[E0432]: unresolved import `foo`\n\
+             --> src/main.rs:3:5\n\
+             warning: unused variable `x`\n\
+             Compiling dep v1.0.0\n\
+             \n\
+             Finished dev profile\n\
+             error: could not compile `app`\n";
+        let mut session = SessionState::new();
+        for _ in 0..5 {
+            session.add_hot_file("src/main.rs");
+        }
+        session.add_error("unresolved import");
+        let mode = crate::pipeline::SegmentationMode::Line;
+        let cmd = "cargo build";
+
+        let first = scorer::score_segments(content, mode, Some(&session), cmd);
+        let second = scorer::score_segments(content, mode, None, cmd);
+
+        assert!(
+            first.iter().any(|s| s.context_score > 0.0),
+            "fixture never exercises the session boost"
+        );
+        let critical = |segs: &[crate::pipeline::OutputSegment]| -> Vec<String> {
+            segs.iter()
+                .filter(|s| s.tier == crate::pipeline::SignalTier::Critical)
+                .map(|s| s.content.clone())
+                .collect()
+        };
+        assert!(!critical(&second).is_empty(), "fixture has no Critical line");
+        assert_eq!(critical(&first), critical(&second));
+        assert_eq!(
+            first.iter().filter(|s| is_noise(s)).count(),
+            second.iter().filter(|s| s.final_score() < 0.3).count()
+        );
     }
 
     /// A declined reply books no saving (#566).
