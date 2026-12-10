@@ -1801,9 +1801,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn omni_run_timeout_kills_the_whole_process_group() {
-        let dir = tempdir().unwrap();
-        let store = Arc::new(Store::open_path(&dir.path().join("omni.db")).unwrap());
+    fn kills_the_whole_process_group_on_timeout() {
+        let dir = tempdir().expect("tempdir");
+        let store = Arc::new(Store::open_path(&dir.path().join("omni.db")).expect("open store"));
         let pidfile = dir.path().join("pids");
         let cmd = format!(
             "sleep 60 & echo $! > {f}; echo $$ >> {f}; wait",
@@ -1813,13 +1813,30 @@ mod tests {
         let out = run_with_timeout(&cmd, store, None, std::time::Duration::from_secs(1));
         assert!(out.contains("did not finish"), "{out}");
 
-        let pids = std::fs::read_to_string(&pidfile).unwrap();
-        let pids: Vec<i32> = pids.lines().map(|l| l.trim().parse().unwrap()).collect();
+        let pids = std::fs::read_to_string(&pidfile).expect("the command wrote its pids");
+        let pids: Vec<u32> = pids
+            .lines()
+            .map(|l| l.trim().parse().expect("a pid per line"))
+            .collect();
         assert_eq!(pids.len(), 2, "{pids:?}");
+
+        // A killed process can linger as a zombie until its new parent reaps it, and
+        // `kill(pid, 0)` still succeeds on one. `ps` reports state: Z or no row is stopped.
+        let running = |pid: u32| {
+            let out = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid.to_string()])
+                .output()
+                .expect("ps runs");
+            let stat = String::from_utf8_lossy(&out.stdout);
+            let stat = stat.trim();
+            !stat.is_empty() && !stat.starts_with('Z')
+        };
         for pid in pids {
-            // SAFETY: signal 0 only probes for existence.
-            let alive = unsafe { libc::kill(pid, 0) } == 0;
-            assert!(!alive, "pid {pid} survived the timeout");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while running(pid) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            assert!(!running(pid), "pid {pid} survived the timeout");
         }
     }
 
