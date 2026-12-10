@@ -56,7 +56,7 @@ walkdir = "2"
 # Output formatting
 colored = "2"
 
-# Config (TOML DSL filters)
+# Config and settings files (TOML)
 toml = "0.8"
 
 # Misc

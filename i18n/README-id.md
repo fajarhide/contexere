@@ -38,7 +38,7 @@ Contexere membuang apa yang tidak dibutuhkan model, sebelum model membacanya. Ti
 - Agent membaca file yang sudah pernah dibacanya: mengirim satu baris berisi handle, bukan file-nya lagi.
 - Menjalankan build atau test yang bising: menyimpan hasil dan kegagalannya, membuang noise progress.
 - Mencetak token atau password pada output yang ia tulis ulang: menggantinya dengan `[REDACTED]` sebelum model melihatnya.
-- Perintah gagal: diteruskan persis seperti yang dicetak, supaya error yang sebenarnya sampai ke agent. Kredensial yang dicetak perintah yang gagal ikut sampai ke agent.
+- Perintah gagal: diteruskan persis seperti yang dicetak, supaya error yang sebenarnya sampai ke agent. Sebagian besar jalur tetap menyensor output perintah yang gagal seperti output lain (`contexere exec`, MCP `contexere_run`, post-tool hook). Celahnya ada di Claude Code: exit code bukan nol memicu `PostToolUseFailure`, yang handler-nya tidak bisa menulis ulang output host, dan Claude Code tidak mendapat rewrite pre-hook, jadi kredensial yang dicetak perintah gagal di sana sampai ke agent.
 - Membaca JSON, YAML atau CSV: dibiarkan byte demi byte.
 - `contexere doctor` memeriksa bahwa Hook tiap agent berjalan dan melakukan redaksi. `--mcp` menjalankan tiap MCP server stdio dan memeriksa server itu menjawab, dan ia membaca apakah Claude Code dan Codex menyalakan masking kunci bawaannya (sebuah pengaturan, bukan bukti kuncinya tetap tersembunyi).
 - `contexere scan` menampilkan kunci yang sudah terlanjur dikirim agent kamu ke AI, lewat sidik jari, tidak pernah kuncinya sendiri.
