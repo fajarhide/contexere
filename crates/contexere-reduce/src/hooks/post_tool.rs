@@ -593,7 +593,7 @@ pub fn process_payload(
         {
             // Counted toward the turn (review of #904).
             if let Some(ref sess) = session
-                && let Ok(mut state) = sess.lock()
+                && let mut state = sess.lock().unwrap_or_else(|p| p.into_inner())
             {
                 state.current_turn.tool_output_bytes += body.len() as u64;
             }
@@ -613,7 +613,7 @@ pub fn process_payload(
             decline,
             Declined::KeepsTheseBytes | Declined::Structured | Declined::Passthrough
         ) && let Some(ref sess) = session
-            && let Ok(mut state) = sess.lock()
+            && let mut state = sess.lock().unwrap_or_else(|p| p.into_inner())
         {
             state.current_turn.tool_output_bytes += normalized.content.len() as u64;
         }
@@ -660,7 +660,9 @@ pub fn process_payload(
     let holds_a_secret =
         crate::distillers::system_ops::redact_sensitive_assignments(&content).is_some();
 
-    let session_guard = session.as_ref().and_then(|l| l.lock().ok());
+    let session_guard = session
+        .as_ref()
+        .map(|l| l.lock().unwrap_or_else(|p| p.into_inner()));
     let mut collapse_savings_data = None;
     // The chain resolver and the scoring, once; the noise count and the error
     // capture below read the same segments (#1218).
@@ -780,7 +782,7 @@ pub fn process_payload(
     let noise_count = check_segments.iter().filter(|s| is_noise(s)).count();
 
     if let Some(ref lock) = session
-        && let Ok(mut state) = lock.lock()
+        && let mut state = lock.lock().unwrap_or_else(|p| p.into_inner())
     {
         // Kept in the session row and the transcript snapshot, so hidden first (#1214).
         use crate::distillers::system_ops::scrub;
@@ -837,7 +839,10 @@ pub fn process_payload(
     // The guardrail never undoes a redaction (#342).
     let redacted_here = holds_a_secret;
 
-    if !redacted_here && final_out.len() >= content.len() * 9 / 10 {
+    if !redacted_here
+        && final_out.len()
+            >= content.len() * crate::guard::limits::PASSTHROUGH_BELOW_SAVING_PCT / 100
+    {
         if let Some(ref s) = store {
             s.record_passthrough(
                 clean_command,
@@ -929,10 +934,12 @@ pub fn process_payload(
             .host_session_id
             .clone()
             .or_else(|| {
-                session
-                    .as_ref()
-                    .and_then(|lock| lock.lock().ok())
-                    .map(|s| s.session_id.clone())
+                session.as_ref().map(|lock| {
+                    lock.lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .session_id
+                        .clone()
+                })
             })
             .unwrap_or_else(|| "unknown".to_string());
         s.record_distillation(
@@ -952,7 +959,8 @@ pub fn process_payload(
         );
 
         if let Some(ref sess) = session {
-            if let Ok(mut state) = sess.lock() {
+            {
+                let mut state = sess.lock().unwrap_or_else(|p| p.into_inner());
                 state.current_turn.session_id = state.session_id.clone();
                 state.current_turn.turn_number = state.command_count;
                 state.current_turn.timestamp = chrono::Utc::now().timestamp();
@@ -976,7 +984,7 @@ pub fn process_payload(
     // Count what the agent was handed: before the cap overstates, and a
     // passthrough keeps the host's untruncated bytes (#595 review, #566).
     if let Some(ref sess) = session
-        && let Ok(mut state) = sess.lock()
+        && let mut state = sess.lock().unwrap_or_else(|p| p.into_inner())
     {
         // Known approximations: `content` includes a 10-byte stderr separator on
         // about 10% of calls, and payloads over 2 MB (none recorded) are understated.
@@ -1026,7 +1034,7 @@ fn build_additional_context(
     let mut pressure_msg = None;
 
     if let Some(lock) = session
-        && let Ok(mut s) = lock.lock()
+        && let mut s = lock.lock().unwrap_or_else(|p| p.into_inner())
     {
         session_bytes_total = s
             .cumulative_input_bytes
@@ -1099,7 +1107,7 @@ fn build_additional_context(
 
     // Re-inject pinned files periodically under pressure.
     if let Some(lock) = session
-        && let Ok(mut s) = lock.lock()
+        && let mut s = lock.lock().unwrap_or_else(|p| p.into_inner())
         && crate::session::engram::should_reinject_pinned(
             &s.context_pressure,
             s.command_count,
@@ -3029,7 +3037,10 @@ INFO:jean.server:startup complete in 4.2s
                 .map(|s| s.content.clone())
                 .collect()
         };
-        assert!(!critical(&second).is_empty(), "fixture has no Critical line");
+        assert!(
+            !critical(&second).is_empty(),
+            "fixture has no Critical line"
+        );
         assert_eq!(critical(&first), critical(&second));
         assert_eq!(
             first.iter().filter(|s| is_noise(s)).count(),
@@ -3310,7 +3321,9 @@ src/distillers/system_ops.rs:849:                is_sensitive_key(key),
     /// A cut the marker cannot pay for leaves no archive row behind (#1219).
     #[test]
     fn archives_nothing_when_the_marker_does_not_pay() {
-        let content: String = (0..20).map(|i| format!("line {i:02} of output\n")).collect();
+        let content: String = (0..20)
+            .map(|i| format!("line {i:02} of output\n"))
+            .collect();
         let distilled: String = content.lines().take(19).map(|l| format!("{l}\n")).collect();
         assert!(distilled.len() < content.len());
 

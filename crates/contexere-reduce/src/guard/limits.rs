@@ -66,6 +66,10 @@ pub const MIN_WHOLE_OUTPUT_FOLD: usize = 1024;
 /// Output must be under this percentage of the input to count as a reduction.
 pub const MIN_REDUCTION_PCT: usize = 95;
 
+/// A reply at or above this percentage of the input saved under a tenth, so the
+/// hook hands back the raw output instead (#229). Not `MIN_REDUCTION_PCT`.
+pub const PASSTHROUGH_BELOW_SAVING_PCT: usize = 90;
+
 pub fn beats_guardrail(output_len: usize, input_len: usize) -> bool {
     output_len < input_len * MIN_REDUCTION_PCT / 100
 }
