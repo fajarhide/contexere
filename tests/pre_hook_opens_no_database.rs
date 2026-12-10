@@ -6,8 +6,8 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 #[test]
-fn the_pre_hook_leaves_the_database_file_uncreated() {
-    let home = tempfile::tempdir().unwrap();
+fn leaves_the_database_file_uncreated() {
+    let home = tempfile::tempdir().expect("a temp home for the hook");
     let db = home.path().join("data").join("c.db");
     let payload =
         r#"{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"cat notes.txt"}}"#;
@@ -26,14 +26,16 @@ fn the_pre_hook_leaves_the_database_file_uncreated() {
     child
         .stdin
         .take()
-        .unwrap()
+        .expect("the hook's stdin is piped")
         .write_all(payload.as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
+        .expect("the payload reaches the hook");
+    let out = child
+        .wait_with_output()
+        .expect("the hook exits and its output is read");
 
     assert!(out.status.success(), "{out:?}");
     assert!(
-        !db.exists() && !db.parent().unwrap().exists(),
+        !db.exists() && !db.parent().is_some_and(|dir| dir.exists()),
         "the pre-hook created the database at {}",
         db.display()
     );
