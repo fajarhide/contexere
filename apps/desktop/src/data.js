@@ -190,6 +190,21 @@ export async function openNote(name) {
   }
 }
 
+/**
+ * The app's own version from tauri.conf.json, or null in a browser.
+ * @returns {Promise<string | null>}
+ */
+export async function appVersion() {
+  if (!inTauri()) return null;
+  // @ts-ignore: injected by the Tauri runtime
+  const { invoke } = window.__TAURI_INTERNALS__;
+  try {
+    return await invoke("plugin:app|version");
+  } catch {
+    return null;
+  }
+}
+
 /** @returns {Promise<VaultList>} */
 export function vaultList() {
   return runJson(["vault", "list", "--json"]);
