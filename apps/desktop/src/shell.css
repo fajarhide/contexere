@@ -61,7 +61,7 @@
 .ribbon button:active { background: var(--paper); }
 .ribbon button[aria-pressed="true"] { background: var(--paper); color: var(--accent); }
 .ribbon-gap { flex: 1; }
-.ribbon-ver { font: 400 10px var(--font-mono); color: var(--ink-soft); opacity: 0.7; padding-top: 2px; }
+.ribbon-ver { font: 400 10px var(--font-mono); color: var(--ink-soft); padding-top: 2px; }
 .ribbon button::after {
   content: attr(aria-label);
   position: absolute;
