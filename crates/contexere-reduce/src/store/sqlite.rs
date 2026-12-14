@@ -2128,15 +2128,20 @@ impl SqliteBackend {
                      ON CONFLICT(scope, reply_key) DO UPDATE SET ts = excluded.ts",
                 ),
                 tx.prepare_cached(
-                    "UPDATE ledger_lines SET reply_key = ?3 WHERE scope = ?1 AND line_hash = ?2",
+                    // The newest LEDGER_BLOCKS_PER_LINE keys, space-separated, newest first.
+                    "UPDATE ledger_lines SET reply_key = CASE
+                        WHEN instr(reply_key, ?3) > 0 THEN reply_key
+                        ELSE rtrim(substr(?3 || ' ' || reply_key, 1, ?4)) END
+                      WHERE scope = ?1 AND line_hash = ?2",
                 ),
             ) else {
                 return;
             };
             for (key, hashes) in blocks {
                 let _ = block.execute(params![scope, key, hashes.join(" "), ts]);
+                let keep = (key.len() + 1) * LEDGER_BLOCKS_PER_LINE - 1;
                 for h in hashes {
-                    let _ = line.execute(params![scope, h, key]);
+                    let _ = line.execute(params![scope, h, key, keep as i64]);
                 }
             }
         }
@@ -3068,7 +3073,8 @@ pub struct DistillationRow {
 pub struct SeenLine {
     pub agent: String,
     pub source: String,
-    /// The block this line was last delivered in, empty before #1245.
+    /// The newest blocks this line was delivered in, space-separated, newest
+    /// first; empty before #1245.
     pub reply: String,
 }
 
@@ -3401,6 +3407,9 @@ pub struct RecallHit {
 
 const LEDGER_FORGET: &str = "DELETE FROM ledger_lines
   WHERE scope = ?1 OR (scope >= ?1 || '/' AND scope < ?1 || '0')";
+/// How many delivered blocks a line remembers (#1245). One was too few: a
+/// reordered copy shown once made the original order unknown.
+const LEDGER_BLOCKS_PER_LINE: usize = 4;
 const LEDGER_FORGET_BLOCKS: &str = "DELETE FROM ledger_replies
   WHERE scope = ?1 OR (scope >= ?1 || '/' AND scope < ?1 || '0')";
 

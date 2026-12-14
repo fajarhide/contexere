@@ -902,7 +902,7 @@ fn joins_a_delivered_block(
     let mut joins = vec![false; hashes.len()];
     let keys: Vec<&str> = seen
         .values()
-        .map(|s| s.reply.as_str())
+        .flat_map(|s| s.reply.split(' '))
         .filter(|k| !k.is_empty())
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
