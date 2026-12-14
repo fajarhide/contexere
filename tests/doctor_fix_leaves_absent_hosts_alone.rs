@@ -1,6 +1,9 @@
 //! #1252: `doctor --fix` ran every host's installer, so on a machine without
 //! Hermes it created `~/.hermes`, and from then on Hermes counted as installed.
 //! A host that is not on the machine is reported, never installed into.
+//! Unix only: `dirs::home_dir()` ignores `HOME` on Windows, so a fake home
+//! there would be the runner's real profile.
+#![cfg(unix)]
 
 use std::process::Command;
 
@@ -8,7 +11,6 @@ fn run_doctor(home: &std::path::Path, args: &[&str]) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_contexere"))
         .args(args)
         .env("HOME", home)
-        .env("USERPROFILE", home)
         .env("CONTEXERE_DB_PATH", home.join("contexere.db"))
         .env_remove("XDG_CONFIG_HOME")
         .env_remove("HERMES_HOME")
