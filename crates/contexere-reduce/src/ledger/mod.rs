@@ -358,10 +358,11 @@ impl<'a> Ledger<'a> {
         // there hands a new subagent `⋮` for the lines it asked for, because a
         // sibling read them (#906). Bash keeps the project scope.
         let in_project = match &self.project {
-            Some(p) if self.tool != "Read" => {
-                self.store
-                    .ledger_seen(p, &[hashes.as_slice(), pairs.as_slice()].concat(), fresh_enough)
-            }
+            Some(p) if self.tool != "Read" => self.store.ledger_seen(
+                p,
+                &[hashes.as_slice(), pairs.as_slice()].concat(),
+                fresh_enough,
+            ),
             _ => HashMap::new(),
         };
         // Never folded: a failure line, because a repeated error means the bug is
@@ -637,8 +638,10 @@ impl<'a> Ledger<'a> {
         // Folding every line hands the agent markers only, which claims it saw this
         // reply. Each line being seen somewhere is not that: a new mix and order of
         // known lines read as "identical" (#1237). Only a reply delivered whole
-        // before may fold whole; otherwise it goes out verbatim.
-        if !whole_seen && planned.iter().all(|&fold| fold) {
+        // before may fold whole; otherwise it goes out verbatim. Asked of every line
+        // rather than every planned run: since runs split on order (#1245), a new mix
+        // would otherwise fold as several true markers and a short line between them.
+        if !whole_seen && runs.iter().all(|r| r.seen.is_some()) {
             return None;
         }
 
