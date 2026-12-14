@@ -9,6 +9,7 @@ import {
   statusItems, loadSync,
 } from "./screens/workspace.js";
 import { renderVault, vaultActions } from "./screens/vault.js";
+import { appVersion } from "./data.js";
 
 /** @param {string} name @param {(panel: HTMLElement) => Promise<void>} render */
 const screen = (name, render) => ({ render, label: () => name, crumb: () => name });
@@ -36,5 +37,12 @@ setSearch(renderSearch);
 setSwitcher(switcherNotes);
 setStatus(statusItems);
 loadSync();
+appVersion().then((v) => {
+  const tag = /** @type {HTMLElement} */ (document.getElementById("version"));
+  if (!v) return;
+  tag.textContent = `v${v}`;
+  tag.title = `Contexere desktop ${v}`;
+  tag.hidden = false;
+});
 
 go({ kind: "screen", screen: "agents" });

@@ -61,6 +61,7 @@
 .ribbon button:active { background: var(--paper); }
 .ribbon button[aria-pressed="true"] { background: var(--paper); color: var(--accent); }
 .ribbon-gap { flex: 1; }
+.ribbon-ver { font: 400 10px var(--font-mono); color: var(--ink-soft); padding-top: 2px; }
 .ribbon button::after {
   content: attr(aria-label);
   position: absolute;
@@ -210,7 +211,7 @@ button.st:active { background: var(--paper); }
     border-top: 1px solid var(--rule);
   }
   .ribbon button { width: 44px; height: 44px; }
-  .ribbon-gap { display: none; }
+  .ribbon-gap, .ribbon-ver { display: none; }
   .ribbon button::after { display: none; }
 
   .side {

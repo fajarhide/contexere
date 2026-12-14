@@ -642,6 +642,23 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+// Version tag: inside Tauri the ribbon shows the app version; a phone width hides it.
+for (const width of [1024, 375]) {
+  const page = await browser.newPage({ viewport: { width, height: 800 } });
+  await page.addInitScript(() => {
+    // @ts-ignore: stands in for the Tauri runtime
+    window.__TAURI_INTERNALS__ = {
+      invoke: (/** @type {string} */ cmd) => (cmd === "plugin:app|version" ? Promise.resolve("9.9.9") : Promise.reject("missing:mock")),
+    };
+  });
+  await page.goto(`${base}?fixture=active`);
+  const tag = page.locator("#version");
+  await page.waitForFunction(() => document.getElementById("version")?.textContent === "v9.9.9", null, { timeout: 5000 })
+    .catch(async () => fail(`version: tag reads "${await tag.textContent()}", want v9.9.9`));
+  if ((await tag.isVisible()) !== (width === 1024)) fail(`version: tag visible=${await tag.isVisible()} at ${width} px`);
+  await page.close();
+}
+
 await browser.close();
 server.close();
 if (failures.length) {
