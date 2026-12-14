@@ -1950,6 +1950,26 @@ mod tests {
         assert!(view.contains("61 lines"), "{view}");
     }
 
+    /// A block whose lines were since shown in four other orders is forgotten by
+    /// them, and showing it again must make it foldable again (#1257 review).
+    #[test]
+    fn a_block_shown_again_folds_after_newer_blocks_pushed_it_out() {
+        let (store, _d) = temp_store();
+        let row = |i: usize| format!("2026-08-10T00:00:00Z  worker {i} picked up job and acked\n");
+        let block: String = (0..20).map(row).collect();
+        let cmd = "cat worker.log";
+        let show = |text: &str| Ledger::new(&store, "s1").from(cmd).project(text);
+        show(&block);
+        // Strides coprime with 20 share no adjacent pair with each other or the block.
+        for stride in [3, 7, 9, 11] {
+            let order: String = (0..20).map(|i| row(i * stride % 20)).collect();
+            show(&format!("order {stride}\n{order}"));
+        }
+        show(&block);
+        let view = show(&format!("one new line\n{block}")).expect("the block shown again folds");
+        assert!(view.contains("20 lines"), "{view}");
+    }
+
     /// The same for a file built from lines another file showed, read with the
     /// Read tool to check an edit (#1237 comment).
     #[test]
