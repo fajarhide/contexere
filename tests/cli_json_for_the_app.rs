@@ -56,8 +56,9 @@ fn doctor_reports_each_agent_on_its_own() {
 
     let gemini = find("gemini");
     assert_eq!(gemini["present"], false, "no ~/.gemini here: {gemini}");
+    // Not checked at all since #1252: its suggestions could not apply.
     assert!(
-        !gemini["warnings"].as_array().expect("warnings").is_empty(),
+        gemini["warnings"].as_array().expect("warnings").is_empty(),
         "{gemini}"
     );
 

@@ -30,7 +30,10 @@ fn fix_creates_no_host_home_on_a_bare_machine() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n != "contexere.db" && !n.starts_with("contexere.db-") && n != ".contexere")
         .collect();
-    assert!(created.is_empty(), "doctor --fix created {created:?}\n{stdout}");
+    assert!(
+        created.is_empty(),
+        "doctor --fix created {created:?}\n{stdout}"
+    );
 
     let hermes = stdout
         .lines()
@@ -52,6 +55,10 @@ fn json_reports_an_absent_host_without_warnings() {
         .find(|a| a["id"] == "hermes")
         .unwrap_or_else(|| panic!("no hermes entry: {doc}"));
     assert_eq!(hermes["present"], false, "{hermes}");
-    assert_eq!(hermes["warnings"].as_array().map(Vec::len), Some(0), "{hermes}");
+    assert_eq!(
+        hermes["warnings"].as_array().map(Vec::len),
+        Some(0),
+        "{hermes}"
+    );
     assert!(!home.path().join(".hermes").exists());
 }

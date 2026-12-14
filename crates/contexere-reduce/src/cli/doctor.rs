@@ -216,8 +216,8 @@ fn run_json(args: &[String]) -> anyhow::Result<()> {
         let present = agent.present();
         // Captured: stdout owes one JSON document; findings travel in `warnings` (#353).
         let mut own = Vec::new();
-        let ok = present
-            && crate::agents::output::capture(|| agent.doctor_check(fix_mode, &mut own)).0;
+        let ok =
+            present && crate::agents::output::capture(|| agent.doctor_check(fix_mode, &mut own)).0;
         if ok {
             any_agent_ok = true;
         }
