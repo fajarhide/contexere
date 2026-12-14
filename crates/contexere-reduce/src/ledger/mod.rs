@@ -1781,6 +1781,32 @@ mod tests {
         assert!(again.contains("identical to the 18 lines"), "{again}");
     }
 
+    /// A partial fold claims a block was shown, so its lines must have been shown in
+    /// that order (#1245): a reordered block beside one new line goes out verbatim,
+    /// while the same block in its old order still folds.
+    #[test]
+    fn folds_a_partial_block_only_in_the_order_it_was_shown() {
+        let (store, _d) = temp_store();
+        let line = |i: usize| format!("2026-08-10T00:00:00Z  worker {i} picked up job and acked\n");
+        let cmd = "cat worker.log";
+        Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&(0..40).map(line).collect::<String>());
+
+        let reordered: String = (0..40).rev().map(line).collect();
+        let view = Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&format!("one new line\n{reordered}"));
+        assert!(view.is_none(), "a reordered block was folded: {view:?}");
+
+        let in_order: String = (0..40).map(line).collect();
+        let view = Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&format!("another new line\n{in_order}"))
+            .expect("the block in its shown order still folds");
+        assert!(view.contains("40 lines"), "{view}");
+    }
+
     /// The same for a file built from lines another file showed, read with the
     /// Read tool to check an edit (#1237 comment).
     #[test]
