@@ -341,10 +341,13 @@ impl<'a> Ledger<'a> {
         let lines: Vec<&str> = text.split_inclusive('\n').collect();
         let hashes: Vec<String> = lines.iter().map(|l| line_key(l)).collect();
         let whole = whole_key(&hashes);
+        // One key per adjacent pair, so a run folds only in an order it was shown (#1245).
+        let pairs: Vec<String> = hashes.windows(2).map(|w| pair_key(&w[0], &w[1])).collect();
 
         // Session first: a line in both is one the reader holds. No age bound, since
-        // the reader holds those bytes however old. The whole-reply key rides along.
+        // the reader holds those bytes however old. The pair and whole-reply keys ride along.
         let mut probe = hashes.clone();
+        probe.extend(pairs.iter().cloned());
         probe.push(whole.clone());
         let in_session = self.store.ledger_seen(&self.scope, &probe, 0);
         let whole_seen = in_session.contains_key(&whole);
@@ -355,7 +358,10 @@ impl<'a> Ledger<'a> {
         // there hands a new subagent `⋮` for the lines it asked for, because a
         // sibling read them (#906). Bash keeps the project scope.
         let in_project = match &self.project {
-            Some(p) if self.tool != "Read" => self.store.ledger_seen(p, &hashes, fresh_enough),
+            Some(p) if self.tool != "Read" => {
+                self.store
+                    .ledger_seen(p, &[hashes.as_slice(), pairs.as_slice()].concat(), fresh_enough)
+            }
             _ => HashMap::new(),
         };
         // Never folded: a failure line, because a repeated error means the bug is
@@ -410,10 +416,16 @@ impl<'a> Ledger<'a> {
             }
         };
 
+        // Line `i` continues a run only when it followed line `i - 1` in that scope.
+        let follows = |i: usize, seen: &Seen| match seen.origin {
+            Origin::Session => in_session.contains_key(&pairs[i - 1]),
+            Origin::Project => in_project.contains_key(&pairs[i - 1]),
+        };
+
         // Project against earlier commands only, so the result is deterministic; a
         // repeat inside this payload is already in front of the agent.
         let projected = self
-            .substitute(&lines, &hashes, &origin_of, whole_seen)
+            .substitute(&lines, &hashes, &origin_of, &follows, whole_seen)
             .filter(|s| s.view.len() < text.len());
 
         // Decided before recording: a renumbering host drops a split view, and the
@@ -435,11 +447,19 @@ impl<'a> Ledger<'a> {
         // Record what the agent was handed, not what it was given (#465): a folded
         // run recorded here would later read as "already shown" and lower the bar.
         let delivered: Vec<String> = match &projected {
+            // A pair counts only when both lines went out, side by side.
             Some(Substitution { folded, .. }) => hashes
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| !folded.contains(i))
                 .map(|(_, h)| h.clone())
+                .chain(
+                    pairs
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| !folded.contains(i) && !folded.contains(&(i + 1)))
+                        .map(|(_, p)| p.clone()),
+                )
                 .collect(),
             // Delivered verbatim, so this reply as a whole is now in front of the agent.
             None => probe,
@@ -534,9 +554,10 @@ impl<'a> Ledger<'a> {
         lines: &[&str],
         hashes: &[String],
         origin_of: &dyn Fn(&String) -> Option<Seen>,
+        follows: &dyn Fn(usize, &Seen) -> bool,
         whole_seen: bool,
     ) -> Option<Substitution> {
-        let runs = group_runs(hashes, origin_of);
+        let runs = group_runs(hashes, origin_of, follows);
         if !runs.iter().any(|r| r.seen.is_some()) {
             return None;
         }
@@ -737,12 +758,20 @@ impl<'a> Ledger<'a> {
 
 /// Consecutive lines that agree about where they were seen. Grouped by
 /// `Option<Origin>` so a session run and a project run never share a marker.
-fn group_runs(hashes: &[String], origin_of: &dyn Fn(&String) -> Option<Seen>) -> Vec<Run> {
+/// A seen line joins the run before it only if `follows` says it came after that
+/// line before, so a marker never claims an order the agent was not shown (#1245).
+fn group_runs(
+    hashes: &[String],
+    origin_of: &dyn Fn(&String) -> Option<Seen>,
+    follows: &dyn Fn(usize, &Seen) -> bool,
+) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for (i, h) in hashes.iter().enumerate() {
         let seen = origin_of(h);
         match runs.last_mut() {
-            Some(last) if last.seen == seen => last.end = i + 1,
+            Some(last) if last.seen == seen && seen.as_ref().is_none_or(|s| follows(i, s)) => {
+                last.end = i + 1
+            }
             _ => runs.push(Run {
                 start: i,
                 end: i + 1,
@@ -833,6 +862,12 @@ fn names_line_numbers(arg: &str) -> bool {
 /// YAML and Python, and a reindented block was folded as identical (#1007).
 pub fn line_key(line: &str) -> String {
     crate::util::text::short_hash(line.trim_end())
+}
+
+/// The key for two adjacent lines, in order. Prefixed like `whole_key` so it
+/// never collides with a single line's key.
+fn pair_key(first: &str, second: &str) -> String {
+    crate::util::text::short_hash(&format!("\0pair\0{first}\n{second}"))
 }
 
 /// The key for a whole reply, its line keys in order, recorded only when the
