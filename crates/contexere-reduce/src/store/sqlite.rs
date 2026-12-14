@@ -2125,7 +2125,7 @@ impl SqliteBackend {
                 tx.prepare_cached(
                     "INSERT INTO ledger_replies (scope, reply_key, lines, ts)
                      VALUES (?1, ?2, ?3, ?4)
-                     ON CONFLICT(scope, reply_key) DO UPDATE SET ts = excluded.ts",
+                     ON CONFLICT(scope, reply_key) DO NOTHING",
                 ),
                 tx.prepare_cached(
                     // The newest LEDGER_BLOCKS_PER_LINE keys, space-separated, newest first.
@@ -2137,8 +2137,17 @@ impl SqliteBackend {
             ) else {
                 return;
             };
+            let Ok(mut touch) = tx.prepare_cached(
+                "UPDATE ledger_replies SET ts = ?3 WHERE scope = ?1 AND reply_key = ?2",
+            ) else {
+                return;
+            };
             for (key, hashes) in blocks {
-                let _ = block.execute(params![scope, key, hashes.join(" "), ts]);
+                // A block seen before already sits on its lines; only its age moves.
+                if !matches!(block.execute(params![scope, key, hashes.join(" "), ts]), Ok(1)) {
+                    let _ = touch.execute(params![scope, key, ts]);
+                    continue;
+                }
                 let keep = (key.len() + 1) * LEDGER_BLOCKS_PER_LINE - 1;
                 for h in hashes {
                     let _ = line.execute(params![scope, h, key, keep as i64]);
