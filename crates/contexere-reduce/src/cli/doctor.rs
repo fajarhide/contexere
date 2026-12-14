@@ -212,10 +212,12 @@ fn run_json(args: &[String]) -> anyhow::Result<()> {
     let mut warnings = Vec::new();
     let mut agents = Vec::new();
     for agent in integrations {
+        // Asked before the check, which with `--fix` would create the host's home (#1252).
+        let present = agent.present();
         // Captured: stdout owes one JSON document; findings travel in `warnings` (#353).
         let mut own = Vec::new();
-        let (ok, _report) =
-            crate::agents::output::capture(|| agent.doctor_check(fix_mode, &mut own));
+        let ok =
+            present && crate::agents::output::capture(|| agent.doctor_check(fix_mode, &mut own)).0;
         if ok {
             any_agent_ok = true;
         }
@@ -224,7 +226,7 @@ fn run_json(args: &[String]) -> anyhow::Result<()> {
             id: agent.id(),
             name: agent.name(),
             tier: agent.tier().name(),
-            present: agent.present(),
+            present,
             ok,
             warnings: own,
         });
@@ -577,6 +579,17 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     let mut any_agent_ok = false;
     let mut hidden_total = 0usize;
     for agent in integrations {
+        // A host that is not on the machine is named, never checked or installed
+        // into: `--fix` created its home, after which it counted as present (#1252).
+        if !agent.present() {
+            let padded = format!("{:<HOST_NAME_W$}", agent.name());
+            println!(
+                "  {}{}",
+                padded.cyan(),
+                format!("{:<HOST_TIER_W$}not installed", agent.tier().name()).bright_black()
+            );
+            continue;
+        }
         let (ok, report) =
             crate::agents::output::capture(|| agent.doctor_check(fix_mode, &mut warnings));
         if ok {

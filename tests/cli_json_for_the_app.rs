@@ -56,13 +56,15 @@ fn doctor_reports_each_agent_on_its_own() {
 
     let gemini = find("gemini");
     assert_eq!(gemini["present"], false, "no ~/.gemini here: {gemini}");
+    // Not checked at all since #1252: its suggestions could not apply.
     assert!(
-        !gemini["warnings"].as_array().expect("warnings").is_empty(),
+        gemini["warnings"].as_array().expect("warnings").is_empty(),
         "{gemini}"
     );
 
     // The flat list stays for readers that already parse it.
-    let flat = v["warnings"].as_array().expect("warnings").len();
+    // Omitted when empty, which it is once absent hosts go unchecked (#1252).
+    let flat = v["warnings"].as_array().map_or(0, Vec::len);
     let per_agent: usize = agents
         .iter()
         .map(|a| a["warnings"].as_array().expect("warnings").len())

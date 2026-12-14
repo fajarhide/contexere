@@ -130,7 +130,12 @@ impl AgentIntegration for &'static McpHost {
 
     /// A per-project config says nothing about whether the editor is installed,
     /// so VS Code is judged by its user directory, wherever `doctor` runs (#1177).
+    /// A registration already in this project counts too, so `doctor` still checks
+    /// it on a remote workspace with no user directory (#1259 review).
     fn present(&self) -> bool {
+        if matches!(self.config, ConfigHome::Cwd(_)) && self.path().is_file() {
+            return true;
+        }
         let probe = match self.config {
             ConfigHome::Cwd(_) => ConfigHome::VsCodeExtension("").resolve(),
             other => other.resolve(),
