@@ -410,10 +410,22 @@ impl<'a> Ledger<'a> {
             }
         };
 
+        // Line `i` continues a run only when the run so far, with it, is a slice of
+        // one block delivered in that scope (#1245).
+        let joins_session = joins_a_delivered_block(self.store, &self.scope, &hashes, &in_session);
+        let joins_project = match &self.project {
+            Some(p) => joins_a_delivered_block(self.store, p, &hashes, &in_project),
+            None => vec![false; hashes.len()],
+        };
+        let follows = |i: usize, seen: &Seen| match seen.origin {
+            Origin::Session => joins_session[i],
+            Origin::Project => joins_project[i],
+        };
+
         // Project against earlier commands only, so the result is deterministic; a
         // repeat inside this payload is already in front of the agent.
         let projected = self
-            .substitute(&lines, &hashes, &origin_of, whole_seen)
+            .substitute(&lines, &hashes, &origin_of, &follows, whole_seen)
             .filter(|s| s.view.len() < text.len());
 
         // Decided before recording: a renumbering host drops a split view, and the
@@ -497,12 +509,17 @@ impl<'a> Ledger<'a> {
             );
         }
 
+        // The blocks the agent got side by side, so a later fold can check order (#1245).
+        let blocks = delivered_blocks(&hashes, projected.as_ref().map(|s| &s.folded));
+
         self.store
             .ledger_record(&self.scope, &delivered, &self.agent, &self.source);
+        self.store.ledger_record_blocks(&self.scope, &blocks);
         // Also recorded in the project scope, so later sessions can draw on it.
         if let Some(p) = &self.project {
             self.store
                 .ledger_record(p, &delivered, &self.agent, &self.source);
+            self.store.ledger_record_blocks(p, &blocks);
         }
 
         projected.map(|s| (s.view, shifts))
@@ -534,9 +551,10 @@ impl<'a> Ledger<'a> {
         lines: &[&str],
         hashes: &[String],
         origin_of: &dyn Fn(&String) -> Option<Seen>,
+        follows: &dyn Fn(usize, &Seen) -> bool,
         whole_seen: bool,
     ) -> Option<Substitution> {
-        let runs = group_runs(hashes, origin_of);
+        let runs = group_runs(hashes, origin_of, follows);
         if !runs.iter().any(|r| r.seen.is_some()) {
             return None;
         }
@@ -616,8 +634,10 @@ impl<'a> Ledger<'a> {
         // Folding every line hands the agent markers only, which claims it saw this
         // reply. Each line being seen somewhere is not that: a new mix and order of
         // known lines read as "identical" (#1237). Only a reply delivered whole
-        // before may fold whole; otherwise it goes out verbatim.
-        if !whole_seen && planned.iter().all(|&fold| fold) {
+        // before may fold whole; otherwise it goes out verbatim. Asked of every line
+        // rather than every planned run: since runs split on order (#1245), a new mix
+        // would otherwise fold as several true markers and a short line between them.
+        if !whole_seen && runs.iter().all(|r| r.seen.is_some()) {
             return None;
         }
 
@@ -737,12 +757,20 @@ impl<'a> Ledger<'a> {
 
 /// Consecutive lines that agree about where they were seen. Grouped by
 /// `Option<Origin>` so a session run and a project run never share a marker.
-fn group_runs(hashes: &[String], origin_of: &dyn Fn(&String) -> Option<Seen>) -> Vec<Run> {
+/// A seen line joins the run before it only if `follows` says it came after that
+/// line before, so a marker never claims an order the agent was not shown (#1245).
+fn group_runs(
+    hashes: &[String],
+    origin_of: &dyn Fn(&String) -> Option<Seen>,
+    follows: &dyn Fn(usize, &Seen) -> bool,
+) -> Vec<Run> {
     let mut runs: Vec<Run> = Vec::new();
     for (i, h) in hashes.iter().enumerate() {
         let seen = origin_of(h);
         match runs.last_mut() {
-            Some(last) if last.seen == seen => last.end = i + 1,
+            Some(last) if last.seen == seen && seen.as_ref().is_none_or(|s| follows(i, s)) => {
+                last.end = i + 1
+            }
             _ => runs.push(Run {
                 start: i,
                 end: i + 1,
@@ -833,6 +861,90 @@ fn names_line_numbers(arg: &str) -> bool {
 /// YAML and Python, and a reindented block was folded as identical (#1007).
 pub fn line_key(line: &str) -> String {
     crate::util::text::short_hash(line.trim_end())
+}
+
+/// Each stretch of two or more adjacent lines that went out unfolded, keyed like
+/// a whole reply. A verbatim reply is one block whose key is its `whole_key`.
+fn delivered_blocks(
+    hashes: &[String],
+    folded: Option<&HashSet<usize>>,
+) -> Vec<(String, Vec<String>)> {
+    let kept = |i: usize| folded.is_none_or(|f| !f.contains(&i));
+    let mut blocks = Vec::new();
+    let mut start = 0;
+    for i in 0..=hashes.len() {
+        if i == hashes.len() || !kept(i) {
+            if i >= start + 2 {
+                let block = hashes[start..i].to_vec();
+                blocks.push((whole_key(&block), block));
+            }
+            start = i + 1;
+        }
+    }
+    blocks
+}
+
+/// Most places one line is tracked in the delivered blocks.
+/// shortcut: a line repeated more often (blank lines in a long log) can miss a
+/// real block and stay verbatim; raise it if folds measurably drop on such output.
+const MAX_ALIGNMENTS_PER_LINE: usize = 64;
+
+/// For each line, whether the run ending at the line before it, with this line
+/// added, is still a slice of one delivered block. An exact slice check rather
+/// than a pair check: shared lines like blanks chain pairs from different blocks
+/// into an order nobody was shown (#1245 review).
+fn joins_a_delivered_block(
+    store: &Store,
+    scope: &str,
+    hashes: &[String],
+    seen: &HashMap<String, crate::store::sqlite::SeenLine>,
+) -> Vec<bool> {
+    let mut joins = vec![false; hashes.len()];
+    let keys: Vec<&str> = seen
+        .values()
+        .flat_map(|s| s.reply.split(' '))
+        .filter(|k| !k.is_empty())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if keys.is_empty() {
+        return joins;
+    }
+    let raw = store.ledger_blocks(scope, &keys);
+    let blocks: Vec<Vec<&str>> = raw.iter().map(|b| b.split(' ').collect()).collect();
+    // Only lines of this payload can start or extend a run.
+    let wanted: HashSet<&str> = hashes.iter().map(String::as_str).collect();
+    let mut at: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
+    for (b, block) in blocks.iter().enumerate() {
+        for (pos, &h) in block.iter().enumerate() {
+            if !wanted.contains(h) {
+                continue;
+            }
+            let places = at.entry(h).or_default();
+            if places.len() < MAX_ALIGNMENTS_PER_LINE {
+                places.push((b, pos));
+            }
+        }
+    }
+    let mut live: Vec<(usize, usize)> = Vec::new();
+    for (i, h) in hashes.iter().enumerate() {
+        if !seen.contains_key(h) {
+            live.clear();
+            continue;
+        }
+        let next: Vec<(usize, usize)> = live
+            .iter()
+            .filter(|&&(b, pos)| blocks[b].get(pos + 1) == Some(&h.as_str()))
+            .map(|&(b, pos)| (b, pos + 1))
+            .collect();
+        if next.is_empty() {
+            live = at.get(h.as_str()).cloned().unwrap_or_default();
+        } else {
+            joins[i] = true;
+            live = next;
+        }
+    }
+    joins
 }
 
 /// The key for a whole reply, its line keys in order, recorded only when the
@@ -1779,6 +1891,83 @@ mod tests {
             .project(&second)
             .expect("a verbatim repeat still folds");
         assert!(again.contains("identical to the 18 lines"), "{again}");
+    }
+
+    /// A partial fold claims a block was shown, so its lines must have been shown in
+    /// that order (#1245): a reordered block beside one new line goes out verbatim,
+    /// while the same block in its old order still folds.
+    #[test]
+    fn folds_a_partial_block_only_in_the_order_it_was_shown() {
+        let (store, _d) = temp_store();
+        let line = |i: usize| format!("2026-08-10T00:00:00Z  worker {i} picked up job and acked\n");
+        let cmd = "cat worker.log";
+        Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&(0..40).map(line).collect::<String>());
+
+        let reordered: String = (0..40).rev().map(line).collect();
+        let view = Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&format!("one new line\n{reordered}"));
+        assert!(view.is_none(), "a reordered block was folded: {view:?}");
+
+        let in_order: String = (0..40).map(line).collect();
+        let view = Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&format!("another new line\n{in_order}"))
+            .expect("the block in its shown order still folds");
+        assert!(view.contains("40 lines"), "{view}");
+    }
+
+    /// Known pairs are not a known block: blank lines between rows chain every
+    /// pair of a reordered block, so only an exact slice of one delivered block
+    /// may fold (#1245 review).
+    #[test]
+    fn a_reordered_block_does_not_fold_through_shared_blank_lines() {
+        let (store, _d) = temp_store();
+        let row = |i: usize| format!("2026-08-10T00:00:00Z  worker {i} picked up job and acked\n");
+        let spaced = |order: &mut dyn Iterator<Item = usize>| -> String {
+            order.map(|i| format!("\n{}", row(i))).collect()
+        };
+        let cmd = "cat worker.log";
+        Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&format!("{}\n", spaced(&mut (0..30))));
+
+        let reordered = format!("one new line\n{}\n", spaced(&mut (0..30).rev()));
+        let view = Ledger::new(&store, "s1").from(cmd).project(&reordered);
+        assert!(
+            view.as_deref()
+                .is_none_or(|v| !v.contains("identical") && !v.contains("already shown")),
+            "a reordered block was folded through blank lines: {view:?}"
+        );
+
+        let in_order = format!("another new line\n{}\n", spaced(&mut (0..30)));
+        let view = Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&in_order)
+            .expect("the block in its shown order still folds");
+        assert!(view.contains("61 lines"), "{view}");
+    }
+
+    /// A block whose lines were since shown in four other orders is forgotten by
+    /// them, and showing it again must make it foldable again (#1257 review).
+    #[test]
+    fn a_block_shown_again_folds_after_newer_blocks_pushed_it_out() {
+        let (store, _d) = temp_store();
+        let row = |i: usize| format!("2026-08-10T00:00:00Z  worker {i} picked up job and acked\n");
+        let block: String = (0..20).map(row).collect();
+        let cmd = "cat worker.log";
+        let show = |text: &str| Ledger::new(&store, "s1").from(cmd).project(text);
+        show(&block);
+        // Strides coprime with 20 share no adjacent pair with each other or the block.
+        for stride in [3, 7, 9, 11] {
+            let order: String = (0..20).map(|i| row(i * stride % 20)).collect();
+            show(&format!("order {stride}\n{order}"));
+        }
+        show(&block);
+        let view = show(&format!("one new line\n{block}")).expect("the block shown again folds");
+        assert!(view.contains("20 lines"), "{view}");
     }
 
     /// The same for a file built from lines another file showed, read with the
