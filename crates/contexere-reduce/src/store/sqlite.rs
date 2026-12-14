@@ -549,6 +549,18 @@ impl SqliteBackend {
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS idx_ledger_ts ON ledger_lines(ts);
 
+            -- Each block of adjacent lines delivered together, as its line keys in
+            -- order, so a fold can prove its lines were shown in that order (#1245).
+            -- `ledger_lines.reply_key` points at the latest block holding a line.
+            CREATE TABLE IF NOT EXISTS ledger_replies (
+                scope     TEXT NOT NULL,
+                reply_key TEXT NOT NULL,
+                lines     TEXT NOT NULL,
+                ts        INTEGER NOT NULL,
+                PRIMARY KEY (scope, reply_key)
+            ) WITHOUT ROWID;
+            CREATE INDEX IF NOT EXISTS idx_ledger_replies_ts ON ledger_replies(ts);
+
             -- One row per distinct command (#911). Storing the text on every line
             -- it showed made it 420 of 615 MB in one 30-day store: 539,530 rows,
             -- 18,352 distinct commands, 435 bytes each on average.
@@ -992,6 +1004,12 @@ impl SqliteBackend {
         // #911: older rows keep their text in `source`; `ledger_seen` reads either.
         let _ = conn.execute(
             "ALTER TABLE ledger_lines ADD COLUMN source_id INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
+        // #1245: the block a line was last delivered in. Older rows: empty, so they
+        // fold only as single lines until shown again.
+        let _ = conn.execute(
+            "ALTER TABLE ledger_lines ADD COLUMN reply_key TEXT NOT NULL DEFAULT ''",
             [],
         );
         // What the model actually read, distinct from what the distiller returned
@@ -2015,7 +2033,7 @@ impl SqliteBackend {
                 .collect::<Vec<_>>()
                 .join(",");
             let sql = format!(
-                "SELECT l.line_hash, l.agent_id, COALESCE(s.source, l.source) \
+                "SELECT l.line_hash, l.agent_id, COALESCE(s.source, l.source), l.reply_key \
                    FROM ledger_lines l LEFT JOIN ledger_sources s ON s.id = l.source_id \
                   WHERE l.scope = ? AND l.ts >= ? AND l.line_hash IN ({placeholders})"
             );
@@ -2035,6 +2053,7 @@ impl SqliteBackend {
                     SeenLine {
                         agent: r.get::<_, String>(1)?,
                         source: r.get::<_, String>(2)?,
+                        reply: r.get::<_, String>(3)?,
                     },
                 ))
             }) {
@@ -2085,6 +2104,79 @@ impl SqliteBackend {
             }
         }
         let _ = tx.commit();
+    }
+
+    /// Records blocks of adjacent lines delivered together, each as `(key, line
+    /// keys in order)`, and points every line at its latest block (#1245). Lines
+    /// must already be recorded by `ledger_record`.
+    pub fn ledger_record_blocks(&self, scope: &str, blocks: &[(String, Vec<String>)]) {
+        if blocks.is_empty() {
+            return;
+        }
+        let Ok(mut conn) = self.pool.get() else {
+            return;
+        };
+        let ts = chrono::Utc::now().timestamp();
+        let Ok(tx) = conn.transaction() else {
+            return;
+        };
+        {
+            let (Ok(mut block), Ok(mut line)) = (
+                tx.prepare_cached(
+                    "INSERT INTO ledger_replies (scope, reply_key, lines, ts)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(scope, reply_key) DO UPDATE SET ts = excluded.ts",
+                ),
+                tx.prepare_cached(
+                    "UPDATE ledger_lines SET reply_key = ?3 WHERE scope = ?1 AND line_hash = ?2",
+                ),
+            ) else {
+                return;
+            };
+            for (key, hashes) in blocks {
+                let _ = block.execute(params![scope, key, hashes.join(" "), ts]);
+                for h in hashes {
+                    let _ = line.execute(params![scope, h, key]);
+                }
+            }
+        }
+        let _ = tx.commit();
+    }
+
+    /// The blocks named by `keys` in a scope, as line keys in order (#1245).
+    pub fn ledger_blocks(
+        &self,
+        scope: &str,
+        keys: &[&str],
+    ) -> std::collections::HashMap<String, Vec<String>> {
+        let mut found = std::collections::HashMap::new();
+        let Ok(conn) = self.pool.get() else {
+            return found;
+        };
+        for chunk in keys.chunks(500) {
+            let placeholders = std::iter::repeat_n("?", chunk.len())
+                .collect::<Vec<_>>()
+                .join(",");
+            let sql = format!(
+                "SELECT reply_key, lines FROM ledger_replies \
+                  WHERE scope = ? AND reply_key IN ({placeholders})"
+            );
+            let Ok(mut stmt) = conn.prepare_cached(&sql) else {
+                continue;
+            };
+            let params: Vec<&dyn rusqlite::ToSql> = std::iter::once(&scope as &dyn rusqlite::ToSql)
+                .chain(chunk.iter().map(|k| k as &dyn rusqlite::ToSql))
+                .collect();
+            if let Ok(rows) = stmt.query_map(params.as_slice(), |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            }) {
+                found.extend(
+                    rows.flatten()
+                        .map(|(k, lines)| (k, lines.split(' ').map(str::to_string).collect())),
+                );
+            }
+        }
+        found
     }
 
     /// Retrieve rate per marker shape over the last `days`, joined on the handle.
@@ -2215,6 +2307,7 @@ impl SqliteBackend {
         // Subagent scopes `<session>/<agent>` go too (#807). A range, not `LIKE`, so
         // `_` or `%` in an id cannot widen the delete, and not `substr`, which scanned
         // 4.4M rows under the write lock (#1004). `0` is the byte after `/`.
+        let _ = conn.execute(LEDGER_FORGET_BLOCKS, params![session]);
         conn.execute(LEDGER_FORGET, params![session]).unwrap_or(0)
     }
 
@@ -2323,6 +2416,10 @@ impl SqliteBackend {
 
         let _ = conn.execute(
             "DELETE FROM ledger_lines WHERE ts < ?1",
+            params![ts_threshold],
+        );
+        let _ = conn.execute(
+            "DELETE FROM ledger_replies WHERE ts < ?1",
             params![ts_threshold],
         );
         // A source a surviving line still points at stays, however old its own `ts`.
@@ -2971,6 +3068,8 @@ pub struct DistillationRow {
 pub struct SeenLine {
     pub agent: String,
     pub source: String,
+    /// The block this line was last delivered in, empty before #1245.
+    pub reply: String,
 }
 
 /// One cross-turn fold for `omni_explain_savings` (#602). No command: the
@@ -3301,6 +3400,8 @@ pub struct RecallHit {
 }
 
 const LEDGER_FORGET: &str = "DELETE FROM ledger_lines
+  WHERE scope = ?1 OR (scope >= ?1 || '/' AND scope < ?1 || '0')";
+const LEDGER_FORGET_BLOCKS: &str = "DELETE FROM ledger_replies
   WHERE scope = ?1 OR (scope >= ?1 || '/' AND scope < ?1 || '0')";
 
 #[cfg(test)]

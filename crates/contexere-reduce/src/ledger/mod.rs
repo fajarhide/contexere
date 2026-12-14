@@ -341,13 +341,10 @@ impl<'a> Ledger<'a> {
         let lines: Vec<&str> = text.split_inclusive('\n').collect();
         let hashes: Vec<String> = lines.iter().map(|l| line_key(l)).collect();
         let whole = whole_key(&hashes);
-        // One key per adjacent pair, so a run folds only in an order it was shown (#1245).
-        let pairs: Vec<String> = hashes.windows(2).map(|w| pair_key(&w[0], &w[1])).collect();
 
         // Session first: a line in both is one the reader holds. No age bound, since
-        // the reader holds those bytes however old. The pair and whole-reply keys ride along.
+        // the reader holds those bytes however old. The whole-reply key rides along.
         let mut probe = hashes.clone();
-        probe.extend(pairs.iter().cloned());
         probe.push(whole.clone());
         let in_session = self.store.ledger_seen(&self.scope, &probe, 0);
         let whole_seen = in_session.contains_key(&whole);
@@ -358,11 +355,7 @@ impl<'a> Ledger<'a> {
         // there hands a new subagent `⋮` for the lines it asked for, because a
         // sibling read them (#906). Bash keeps the project scope.
         let in_project = match &self.project {
-            Some(p) if self.tool != "Read" => self.store.ledger_seen(
-                p,
-                &[hashes.as_slice(), pairs.as_slice()].concat(),
-                fresh_enough,
-            ),
+            Some(p) if self.tool != "Read" => self.store.ledger_seen(p, &hashes, fresh_enough),
             _ => HashMap::new(),
         };
         // Never folded: a failure line, because a repeated error means the bug is
@@ -417,10 +410,16 @@ impl<'a> Ledger<'a> {
             }
         };
 
-        // Line `i` continues a run only when it followed line `i - 1` in that scope.
+        // Line `i` continues a run only when the run so far, with it, is a slice of
+        // one block delivered in that scope (#1245).
+        let joins_session = joins_a_delivered_block(self.store, &self.scope, &hashes, &in_session);
+        let joins_project = match &self.project {
+            Some(p) => joins_a_delivered_block(self.store, p, &hashes, &in_project),
+            None => vec![false; hashes.len()],
+        };
         let follows = |i: usize, seen: &Seen| match seen.origin {
-            Origin::Session => in_session.contains_key(&pairs[i - 1]),
-            Origin::Project => in_project.contains_key(&pairs[i - 1]),
+            Origin::Session => joins_session[i],
+            Origin::Project => joins_project[i],
         };
 
         // Project against earlier commands only, so the result is deterministic; a
@@ -448,19 +447,11 @@ impl<'a> Ledger<'a> {
         // Record what the agent was handed, not what it was given (#465): a folded
         // run recorded here would later read as "already shown" and lower the bar.
         let delivered: Vec<String> = match &projected {
-            // A pair counts only when both lines went out, side by side.
             Some(Substitution { folded, .. }) => hashes
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| !folded.contains(i))
                 .map(|(_, h)| h.clone())
-                .chain(
-                    pairs
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| !folded.contains(i) && !folded.contains(&(i + 1)))
-                        .map(|(_, p)| p.clone()),
-                )
                 .collect(),
             // Delivered verbatim, so this reply as a whole is now in front of the agent.
             None => probe,
@@ -518,12 +509,17 @@ impl<'a> Ledger<'a> {
             );
         }
 
+        // The blocks the agent got side by side, so a later fold can check order (#1245).
+        let blocks = delivered_blocks(&hashes, projected.as_ref().map(|s| &s.folded));
+
         self.store
             .ledger_record(&self.scope, &delivered, &self.agent, &self.source);
+        self.store.ledger_record_blocks(&self.scope, &blocks);
         // Also recorded in the project scope, so later sessions can draw on it.
         if let Some(p) = &self.project {
             self.store
                 .ledger_record(p, &delivered, &self.agent, &self.source);
+            self.store.ledger_record_blocks(p, &blocks);
         }
 
         projected.map(|s| (s.view, shifts))
@@ -867,10 +863,82 @@ pub fn line_key(line: &str) -> String {
     crate::util::text::short_hash(line.trim_end())
 }
 
-/// The key for two adjacent lines, in order. Prefixed like `whole_key` so it
-/// never collides with a single line's key.
-fn pair_key(first: &str, second: &str) -> String {
-    crate::util::text::short_hash(&format!("\0pair\0{first}\n{second}"))
+/// Each stretch of two or more adjacent lines that went out unfolded, keyed like
+/// a whole reply. A verbatim reply is one block whose key is its `whole_key`.
+fn delivered_blocks(
+    hashes: &[String],
+    folded: Option<&HashSet<usize>>,
+) -> Vec<(String, Vec<String>)> {
+    let kept = |i: usize| folded.is_none_or(|f| !f.contains(&i));
+    let mut blocks = Vec::new();
+    let mut start = 0;
+    for i in 0..=hashes.len() {
+        if i == hashes.len() || !kept(i) {
+            if i >= start + 2 {
+                let block = hashes[start..i].to_vec();
+                blocks.push((whole_key(&block), block));
+            }
+            start = i + 1;
+        }
+    }
+    blocks
+}
+
+/// Most places one line is tracked in the delivered blocks.
+/// shortcut: a line repeated more often (blank lines in a long log) can miss a
+/// real block and stay verbatim; raise it if folds measurably drop on such output.
+const MAX_ALIGNMENTS_PER_LINE: usize = 64;
+
+/// For each line, whether the run ending at the line before it, with this line
+/// added, is still a slice of one delivered block. An exact slice check rather
+/// than a pair check: shared lines like blanks chain pairs from different blocks
+/// into an order nobody was shown (#1245 review).
+fn joins_a_delivered_block(
+    store: &Store,
+    scope: &str,
+    hashes: &[String],
+    seen: &HashMap<String, crate::store::sqlite::SeenLine>,
+) -> Vec<bool> {
+    let mut joins = vec![false; hashes.len()];
+    let keys: Vec<&str> = seen
+        .values()
+        .map(|s| s.reply.as_str())
+        .filter(|k| !k.is_empty())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if keys.is_empty() {
+        return joins;
+    }
+    let blocks: Vec<Vec<String>> = store.ledger_blocks(scope, &keys).into_values().collect();
+    let mut at: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
+    for (b, block) in blocks.iter().enumerate() {
+        for (pos, h) in block.iter().enumerate() {
+            let places = at.entry(h.as_str()).or_default();
+            if places.len() < MAX_ALIGNMENTS_PER_LINE {
+                places.push((b, pos));
+            }
+        }
+    }
+    let mut live: Vec<(usize, usize)> = Vec::new();
+    for (i, h) in hashes.iter().enumerate() {
+        if !seen.contains_key(h) {
+            live.clear();
+            continue;
+        }
+        let next: Vec<(usize, usize)> = live
+            .iter()
+            .filter(|&&(b, pos)| blocks[b].get(pos + 1) == Some(h))
+            .map(|&(b, pos)| (b, pos + 1))
+            .collect();
+        if next.is_empty() {
+            live = at.get(h.as_str()).cloned().unwrap_or_default();
+        } else {
+            joins[i] = true;
+            live = next;
+        }
+    }
+    joins
 }
 
 /// The key for a whole reply, its line keys in order, recorded only when the
@@ -1843,6 +1911,37 @@ mod tests {
             .project(&format!("another new line\n{in_order}"))
             .expect("the block in its shown order still folds");
         assert!(view.contains("40 lines"), "{view}");
+    }
+
+    /// Known pairs are not a known block: blank lines between rows chain every
+    /// pair of a reordered block, so only an exact slice of one delivered block
+    /// may fold (#1245 review).
+    #[test]
+    fn a_reordered_block_does_not_fold_through_shared_blank_lines() {
+        let (store, _d) = temp_store();
+        let row = |i: usize| format!("2026-08-10T00:00:00Z  worker {i} picked up job and acked\n");
+        let spaced = |order: &mut dyn Iterator<Item = usize>| -> String {
+            order.map(|i| format!("\n{}", row(i))).collect()
+        };
+        let cmd = "cat worker.log";
+        Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&format!("{}\n", spaced(&mut (0..30))));
+
+        let reordered = format!("one new line\n{}\n", spaced(&mut (0..30).rev()));
+        let view = Ledger::new(&store, "s1").from(cmd).project(&reordered);
+        assert!(
+            view.as_deref()
+                .is_none_or(|v| !v.contains("identical") && !v.contains("already shown")),
+            "a reordered block was folded through blank lines: {view:?}"
+        );
+
+        let in_order = format!("another new line\n{}\n", spaced(&mut (0..30)));
+        let view = Ledger::new(&store, "s1")
+            .from(cmd)
+            .project(&in_order)
+            .expect("the block in its shown order still folds");
+        assert!(view.contains("61 lines"), "{view}");
     }
 
     /// The same for a file built from lines another file showed, read with the
