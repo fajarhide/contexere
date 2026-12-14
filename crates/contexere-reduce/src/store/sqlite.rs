@@ -2157,13 +2157,10 @@ impl SqliteBackend {
         let _ = tx.commit();
     }
 
-    /// The blocks named by `keys` in a scope, as line keys in order (#1245).
-    pub fn ledger_blocks(
-        &self,
-        scope: &str,
-        keys: &[&str],
-    ) -> std::collections::HashMap<String, Vec<String>> {
-        let mut found = std::collections::HashMap::new();
+    /// The blocks named by `keys` in a scope, each as its line keys in order,
+    /// space-separated (#1245). Left unsplit so the caller borrows, not copies.
+    pub fn ledger_blocks(&self, scope: &str, keys: &[&str]) -> Vec<String> {
+        let mut found = Vec::new();
         let Ok(conn) = self.pool.get() else {
             return found;
         };
@@ -2172,7 +2169,7 @@ impl SqliteBackend {
                 .collect::<Vec<_>>()
                 .join(",");
             let sql = format!(
-                "SELECT reply_key, lines FROM ledger_replies \
+                "SELECT lines FROM ledger_replies \
                   WHERE scope = ? AND reply_key IN ({placeholders})"
             );
             let Ok(mut stmt) = conn.prepare_cached(&sql) else {
@@ -2181,13 +2178,8 @@ impl SqliteBackend {
             let params: Vec<&dyn rusqlite::ToSql> = std::iter::once(&scope as &dyn rusqlite::ToSql)
                 .chain(chunk.iter().map(|k| k as &dyn rusqlite::ToSql))
                 .collect();
-            if let Ok(rows) = stmt.query_map(params.as_slice(), |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-            }) {
-                found.extend(
-                    rows.flatten()
-                        .map(|(k, lines)| (k, lines.split(' ').map(str::to_string).collect())),
-                );
+            if let Ok(rows) = stmt.query_map(params.as_slice(), |r| r.get::<_, String>(0)) {
+                found.extend(rows.flatten());
             }
         }
         found

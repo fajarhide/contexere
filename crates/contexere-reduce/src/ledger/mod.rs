@@ -910,11 +910,17 @@ fn joins_a_delivered_block(
     if keys.is_empty() {
         return joins;
     }
-    let blocks: Vec<Vec<String>> = store.ledger_blocks(scope, &keys).into_values().collect();
+    let raw = store.ledger_blocks(scope, &keys);
+    let blocks: Vec<Vec<&str>> = raw.iter().map(|b| b.split(' ').collect()).collect();
+    // Only lines of this payload can start or extend a run.
+    let wanted: HashSet<&str> = hashes.iter().map(String::as_str).collect();
     let mut at: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
     for (b, block) in blocks.iter().enumerate() {
-        for (pos, h) in block.iter().enumerate() {
-            let places = at.entry(h.as_str()).or_default();
+        for (pos, &h) in block.iter().enumerate() {
+            if !wanted.contains(h) {
+                continue;
+            }
+            let places = at.entry(h).or_default();
             if places.len() < MAX_ALIGNMENTS_PER_LINE {
                 places.push((b, pos));
             }
@@ -928,7 +934,7 @@ fn joins_a_delivered_block(
         }
         let next: Vec<(usize, usize)> = live
             .iter()
-            .filter(|&&(b, pos)| blocks[b].get(pos + 1) == Some(h))
+            .filter(|&&(b, pos)| blocks[b].get(pos + 1) == Some(&h.as_str()))
             .map(|&(b, pos)| (b, pos + 1))
             .collect();
         if next.is_empty() {
