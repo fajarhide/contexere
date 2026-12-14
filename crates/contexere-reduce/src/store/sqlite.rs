@@ -2144,7 +2144,10 @@ impl SqliteBackend {
             };
             for (key, hashes) in blocks {
                 // A block seen before already sits on its lines; only its age moves.
-                if !matches!(block.execute(params![scope, key, hashes.join(" "), ts]), Ok(1)) {
+                if !matches!(
+                    block.execute(params![scope, key, hashes.join(" "), ts]),
+                    Ok(1)
+                ) {
                     let _ = touch.execute(params![scope, key, ts]);
                     continue;
                 }
