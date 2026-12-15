@@ -94,6 +94,12 @@ mod tests {
         let text = std::fs::read_to_string(&p).unwrap();
         assert_eq!(text.lines().count(), 1);
         let v: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+        let mut keys: Vec<_> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["action", "agent", "destination", "result", "source", "time"]
+        );
         assert_eq!(v["agent"], "agent-1");
         assert_eq!(v["source"], "~/.key");
         assert_eq!(v["result"], "refused");
@@ -103,10 +109,8 @@ mod tests {
     #[test]
     fn returns_an_error_when_the_log_cannot_be_written() {
         let dir = tempfile::tempdir().unwrap();
-        let blocker = dir.path().join("file");
-        std::fs::write(&blocker, "x").unwrap();
-        let p = blocker.join("audit.jsonl");
-        assert!(record(&p, None, "pre_hook", "~/.key", None).is_err());
+        // A directory where the file should be: the parent is fine, the open fails.
+        assert!(record(dir.path(), None, "pre_hook", "~/.key", None).is_err());
     }
 
     #[test]
