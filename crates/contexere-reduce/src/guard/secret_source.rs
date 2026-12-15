@@ -202,12 +202,10 @@ pub fn exempt_dev_env(path: &str, dev: &[String], cwd: &Path, home: &Path) -> bo
     let Some(dir) = file.parent() else {
         return false;
     };
-    if dir == home {
-        return false;
-    }
     let listed = dev
         .iter()
         .any(|e| wildcard_match(&resolve(e).to_string_lossy(), &file.to_string_lossy()));
+    // The walk stops below home, so `~/.env` never qualifies even in a dotfiles repo.
     listed
         && dir
             .ancestors()
