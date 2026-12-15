@@ -50,12 +50,6 @@ jobs:
             '  include if exists <local/bwrap>' '}' | sudo tee /etc/apparmor.d/bwrap > /dev/null
           sudo systemctl reload apparmor
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0 || true
-          # diag
-          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined user.max_user_namespaces kernel.unprivileged_userns_clone 2>&1 || true
-          bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc true; echo "bwrap userns rc=$?"
-          bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc unshare -U true; echo "nested userns rc=$?"
-          bwrap --unshare-user --ro-bind / / --dev /dev --proc /proc unshare -U sh -c 'echo deny > /proc/self/setgroups'; echo "nested setgroups rc=$?"
           npm install -g @anthropic-ai/claude-code
           claude --version
 
@@ -72,6 +66,9 @@ jobs:
           jq '.sandbox = {
                 enabled: true,
                 failIfUnavailable: true,
+                # Runners refuse apply-seccomp's nested userns (anthropics/sandbox-runtime#428);
+                # this skips it. It loosens the unix socket filter, not the masking under test.
+                allowAllUnixSockets: true,
                 autoAllowBashIfSandboxed: true,
                 allowUnsandboxedCommands: false,
                 network: {
