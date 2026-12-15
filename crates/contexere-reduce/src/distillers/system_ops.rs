@@ -961,9 +961,9 @@ fn names_a_source(literal: &str) -> bool {
         && v.rsplit_once('.').is_some_and(|(stem, ext)| {
             (1..=4).contains(&ext.len())
                 && ext.chars().all(|c| c.is_ascii_lowercase())
-                && stem
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.'))
+                && stem.chars().all(|c| {
+                    c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.')
+                })
         });
     let prompt = v.ends_with([':', '?'])
         && v.chars().any(|c| c.is_ascii_alphabetic())
@@ -3038,7 +3038,11 @@ mod tests {
             ("f_password", r#" input("password: ")"#),
             ("i_key", r#" load_key("~/.example-api-key")"#),
         ] {
-            assert_eq!(redact_assignment(key, value), None, "{key} {value} was redacted");
+            assert_eq!(
+                redact_assignment(key, value),
+                None,
+                "{key} {value} was redacted"
+            );
         }
         for (key, value) in [
             ("token", r#" login("admin", "hunter2")"#),
@@ -3047,7 +3051,10 @@ mod tests {
             ("token", r#" cfg["token"]"#),
             ("token", r#" f("cfg.txt") "sk-ant-real""#),
         ] {
-            assert!(redact_assignment(key, value).is_some(), "{key} {value} was delivered");
+            assert!(
+                redact_assignment(key, value).is_some(),
+                "{key} {value} was delivered"
+            );
         }
     }
 
