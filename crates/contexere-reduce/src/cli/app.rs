@@ -53,8 +53,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let app = candidates(&exe, home.as_deref())
         .into_iter()
         .find(|p| p.is_dir())
-        .ok_or("the desktop app is not installed. On an Apple silicon Mac run \
-             `brew upgrade fajarhide/tap/contexere`")?;
+        .ok_or(
+            "the desktop app is not installed. On an Apple silicon Mac run \
+             `brew upgrade fajarhide/tap/contexere`",
+        )?;
     let status = std::process::Command::new("open")
         .arg(&app)
         .status()
