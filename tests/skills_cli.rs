@@ -14,8 +14,9 @@ fn run(home: &Path, args: &[&str]) -> (i32, String) {
         .args(args)
         .env("HOME", home)
         .env("CONTEXERE_HOME", home.join("cfg"))
-        .env_remove("CLAUDE_CONFIG_DIR")
-        .env_remove("CODEX_HOME")
+        // Set, not removed: Windows ignores HOME, so the host dirs must be named.
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CODEX_HOME", home.join(".codex"))
         .output()
         .expect("skills should run");
     (

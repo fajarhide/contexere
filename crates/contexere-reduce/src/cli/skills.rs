@@ -45,6 +45,13 @@ pub fn digest_dir(dir: &Path) -> std::io::Result<String> {
     let mut files = BTreeMap::new();
     for entry in walkdir::WalkDir::new(dir).follow_links(false) {
         let entry = entry.map_err(std::io::Error::other)?;
+        // Refused, not followed: a skipped link would let an edit behind it read as in sync.
+        if entry.path_is_symlink() {
+            return Err(std::io::Error::other(format!(
+                "{} is a link, which skills status does not follow",
+                entry.path().display()
+            )));
+        }
         if entry.file_type().is_file() {
             let rel = entry.path().strip_prefix(dir).unwrap_or(entry.path());
             let rel = rel
@@ -74,7 +81,13 @@ pub fn read_lock(path: &Path) -> Result<BTreeMap<String, BTreeMap<String, String
     };
     let v: Value = serde_json::from_str(&text)
         .map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
-    serde_json::from_value(v.get("agents").cloned().unwrap_or(json!({})))
+    if v.get("version").and_then(Value::as_u64) != Some(LOCK_VERSION) {
+        return Err(format!(
+            "{} is not a version {LOCK_VERSION} lock file",
+            path.display()
+        ));
+    }
+    serde_json::from_value(v.get("agents").cloned().unwrap_or(Value::Null))
         .map_err(|e| format!("{} has a malformed `agents` map: {e}", path.display()))
 }
 
@@ -120,12 +133,17 @@ pub fn status(
 ) -> Result<Vec<Row>, String> {
     let lock = read_lock(lock_path)?;
     let mut skills = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(source_dir) {
-        for e in rd.flatten() {
-            if e.path().join("SKILL.md").is_file() {
-                skills.push(e.file_name().to_string_lossy().into_owned());
+    match std::fs::read_dir(source_dir) {
+        Ok(rd) => {
+            for e in rd {
+                let e = e.map_err(|e| format!("cannot read {}: {e}", source_dir.display()))?;
+                if e.path().join("SKILL.md").is_file() {
+                    skills.push(e.file_name().to_string_lossy().into_owned());
+                }
             }
         }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("cannot read {}: {e}", source_dir.display())),
     }
     skills.sort();
     let mut rows = Vec::new();
@@ -285,6 +303,48 @@ mod tests {
                 ("newer", "codex", NotInstalled),
             ]
         );
+    }
+
+    #[test]
+    fn refuses_a_lock_that_is_not_a_version_1_lock() {
+        let d = tempfile::tempdir().unwrap();
+        let lock = d.path().join("l.json");
+        for bad in [
+            "[]",
+            "{\"version\":1}",
+            "{\"agents\":{}}",
+            "{\"version\":2,\"agents\":{}}",
+        ] {
+            std::fs::write(&lock, bad).unwrap();
+            assert!(read_lock(&lock).is_err(), "{bad}");
+        }
+        std::fs::write(&lock, "{\"version\":1,\"agents\":{}}").unwrap();
+        assert!(read_lock(&lock).unwrap().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_a_skill_that_holds_a_link() {
+        let d = tempfile::tempdir().unwrap();
+        write(d.path(), "real.md", "x");
+        write(d.path(), "s/SKILL.md", "x");
+        std::os::unix::fs::symlink(d.path().join("real.md"), d.path().join("s/extra.md")).unwrap();
+        assert!(digest_dir(&d.path().join("s")).is_err());
+        let rows = status(d.path(), &d.path().join("none.json"), &[]);
+        assert!(rows.is_err());
+    }
+
+    #[test]
+    fn refuses_a_source_that_cannot_be_listed_but_not_a_missing_one() {
+        let d = tempfile::tempdir().unwrap();
+        let lock = d.path().join("none.json");
+        assert!(
+            status(&d.path().join("absent"), &lock, &[])
+                .unwrap()
+                .is_empty()
+        );
+        write(d.path(), "afile", "not a folder");
+        assert!(status(&d.path().join("afile"), &lock, &[]).is_err());
     }
 
     #[test]
