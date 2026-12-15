@@ -764,6 +764,14 @@ fn reads_as_a_column(cell: &str) -> bool {
     !name.contains(['=', ';', ':']) && pairs('(', ')') && pairs('[', ']') && pairs('{', '}')
 }
 
+/// A number or a date is a value, and no header names a column `1262` or `2026-12-15`:
+/// a `gh issue list` row whose title ended in `TOKEN_ENV` masked every title under it (#1263).
+fn reads_as_data(cell: &str) -> bool {
+    let c = cell.trim();
+    c.chars().any(|ch| ch.is_ascii_digit())
+        && c.chars().all(|ch| ch.is_ascii_digit() || matches!(ch, '-' | '.' | '/'))
+}
+
 /// A CSV or TSV whose header names a secret, with those columns hidden on every
 /// row, and the count hidden. A row of another width is hidden whole, since its
 /// columns cannot be trusted to line up. `None` when there is nothing to hide, or
@@ -803,6 +811,7 @@ pub fn mask_named_columns(content: &str) -> Option<(String, usize)> {
         || cells.len() < 2
         || list_item
         || !cells.iter().all(|c| reads_as_a_column(c))
+        || cells.iter().any(|c| reads_as_data(c))
     {
         return None;
     }
@@ -979,6 +988,18 @@ mod tests {
         let (out, _) = mask_named_columns(multi).expect("hidden");
         for value in ["one", "two", "three", "four", "five"] {
             assert!(!out.contains(value), "{out}");
+        }
+    }
+
+    /// A listing row is not a header, whatever its last cell says (#1263).
+    #[test]
+    fn a_row_with_a_number_or_date_cell_is_not_a_header() {
+        for output in [
+            "1262\t2026-12-15\t\tan env var name under TOKEN_ENV\n1261\t2026-12-15\tbug\tplain title\n",
+            "42,rotate the api key\n43,second title\n",
+            "1.2,password reset flow\n1.3,next\n",
+        ] {
+            assert!(mask_named_columns(output).is_none(), "{output}");
         }
     }
 
