@@ -351,6 +351,15 @@ impl<'a> Ledger<'a> {
         // The project scope is age-bounded: a day-old sighting is a stale bet (#795).
         let fresh_enough =
             chrono::Utc::now().timestamp() - crate::guard::limits::PROJECT_SIGHTING_MAX_AGE_SECS;
+        // Nor from before this session compacted: it may be the session's own print,
+        // gone from its context with the summary (#1256). Strictly after, so a print
+        // in the same second does not count.
+        let compacted = self.store.ledger_compacted_at(session_of(&self.scope));
+        let fresh_enough = if compacted > 0 {
+            fresh_enough.max(compacted + 1)
+        } else {
+            fresh_enough
+        };
         // A Read is the agent asking for a file it does not hold. A project fold
         // there hands a new subagent `⋮` for the lines it asked for, because a
         // sibling read them (#906). Bash keeps the project scope.
@@ -1678,6 +1687,29 @@ mod tests {
 
     /// A stale project sighting is refused (#795). One store, so age is the only
     /// variable.
+    #[test]
+    fn ignores_project_sightings_from_before_the_session_compacted() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = Store::open_path(&dir.path().join("omni.db")).expect("store");
+        let repeated = project_repeat();
+        let ledger = Ledger::new(&store, "s1").with_project("/repo-compact");
+        ledger.project(&repeated);
+        store.ledger_forget("s1");
+
+        let payload = format!("{repeated}{}", fresh_block("after compaction"));
+        let again = Ledger::new(&store, "s1")
+            .with_project("/repo-compact")
+            .project(&payload);
+        assert!(
+            again.is_none(),
+            "folded against a pre-compaction print: {again:?}"
+        );
+
+        // The bound is per session: one that never compacted has none.
+        assert!(store.ledger_compacted_at("s1") > 0);
+        assert_eq!(store.ledger_compacted_at("s2"), 0);
+    }
+
     #[test]
     fn a_project_fold_needs_a_fresh_sighting() {
         let dir = tempfile::tempdir().expect("tempdir");

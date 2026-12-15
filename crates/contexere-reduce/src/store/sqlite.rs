@@ -561,6 +561,14 @@ impl SqliteBackend {
             ) WITHOUT ROWID;
             CREATE INDEX IF NOT EXISTS idx_ledger_replies_ts ON ledger_replies(ts);
 
+            -- When each session last compacted. Project rows name no session, so
+            -- `ledger_forget` cannot delete the ones it showed; a fold ignores
+            -- project sightings from before this instead (#1256).
+            CREATE TABLE IF NOT EXISTS ledger_compactions (
+                session TEXT PRIMARY KEY,
+                ts      INTEGER NOT NULL
+            ) WITHOUT ROWID;
+
             -- One row per distinct command (#911). Storing the text on every line
             -- it showed made it 420 of 615 MB in one 30-day store: 539,530 rows,
             -- 18,352 distinct commands, 435 bytes each on average.
@@ -2306,7 +2314,26 @@ impl SqliteBackend {
         // `_` or `%` in an id cannot widen the delete, and not `substr`, which scanned
         // 4.4M rows under the write lock (#1004). `0` is the byte after `/`.
         let _ = conn.execute(LEDGER_FORGET_BLOCKS, params![session]);
+        let _ = conn.execute(
+            "INSERT INTO ledger_compactions (session, ts) VALUES (?1, strftime('%s','now'))
+             ON CONFLICT(session) DO UPDATE SET ts = excluded.ts",
+            params![session],
+        );
         conn.execute(LEDGER_FORGET, params![session]).unwrap_or(0)
+    }
+
+    /// When `session` last compacted, or 0. A project sighting older than this may be
+    /// this session's own print, which it no longer holds (#1256).
+    pub fn ledger_compacted_at(&self, session: &str) -> i64 {
+        let Ok(conn) = self.pool.get() else {
+            return 0;
+        };
+        conn.query_row(
+            "SELECT ts FROM ledger_compactions WHERE session = ?1",
+            params![session],
+            |r| r.get(0),
+        )
+        .unwrap_or(0)
     }
 
     /// Pages in the file and how many are free, or `None`. Pruned pages stay on the
@@ -2418,6 +2445,10 @@ impl SqliteBackend {
         );
         let _ = conn.execute(
             "DELETE FROM ledger_replies WHERE ts < ?1",
+            params![ts_threshold],
+        );
+        let _ = conn.execute(
+            "DELETE FROM ledger_compactions WHERE ts < ?1",
             params![ts_threshold],
         );
         // A source a surviving line still points at stays, however old its own `ts`.
