@@ -209,6 +209,8 @@ struct Plan {
     notes: Vec<String>,
     /// Paths an installer read, so a file it leaves alone still counts as its own.
     reads: Vec<std::path::PathBuf>,
+    /// Paths that read as empty, so an install gets past a file it cannot parse.
+    blank: Vec<std::path::PathBuf>,
 }
 
 thread_local! {
@@ -230,10 +232,11 @@ fn planned_text(path: &std::path::Path) -> Option<String> {
     PLAN.with(|p| {
         let p = p.borrow();
         let plan = p.as_ref()?;
-        plan.files
-            .iter()
-            .find(|(known, _, _)| *known == path)
-            .map(|(_, _, new)| new.clone())
+        let planned = plan.files.iter().find(|(known, _, _)| *known == path);
+        match planned {
+            Some((_, _, new)) => Some(new.clone()),
+            None => plan.blank.contains(&path).then(String::new),
+        }
     })
 }
 
@@ -290,25 +293,54 @@ type PlannedInstall = (
     Vec<std::path::PathBuf>,
 );
 
-/// Runs `install` as a plan and returns what it recorded, even when it fails or
-/// panics partway: each file is judged on its own, so one odd file must not hide
-/// the others.
-fn planned_install(agent: &dyn AgentIntegration, exe_path: &str) -> PlannedInstall {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.install(exe_path)));
-    let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
-    (plan.files, plan.reads)
+/// Most files one install is retried past.
+const MAX_BLANKED_FILES: usize = 8;
+
+/// Runs `install` as a plan over `seeds` and returns what it recorded. A file the
+/// install cannot parse is read as empty on the next try, so it cannot hide the
+/// host's other files; a panic is caught the same way. Reports are discarded.
+fn planned_install(
+    agent: &dyn AgentIntegration,
+    exe_path: &str,
+    seeds: &[(std::path::PathBuf, String)],
+) -> PlannedInstall {
+    let mut blank = Vec::new();
+    let mut written: Vec<(std::path::PathBuf, Option<String>, String)> = Vec::new();
+    let mut reads: Vec<std::path::PathBuf> = Vec::new();
+    for _ in 0..=MAX_BLANKED_FILES {
+        plan_begin_over(seeds.to_vec());
+        PLAN.with(|p| p.borrow_mut().as_mut().expect("planning").blank = blank.clone());
+        let (outcome, _) = output::capture(|| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.install(exe_path)))
+        });
+        let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
+        for entry in plan.files {
+            written.retain(|(known, _, _)| *known != entry.0);
+            written.push(entry);
+        }
+        let stuck = plan.reads.last().cloned();
+        for path in plan.reads {
+            if !reads.contains(&path) {
+                reads.push(path);
+            }
+        }
+        match (matches!(outcome, Ok(Ok(_))), stuck) {
+            (false, Some(path)) if !blank.contains(&path) => blank.push(path),
+            _ => break,
+        }
+    }
+    (written, reads)
 }
 
 /// The `<file>.bak` files this host's reset can put back byte for byte. A file
-/// qualifies when its backup holds no registration of ours and installing over
-/// that backup reproduces the file on disk, so a user edit made after install
-/// (the file no longer matches) is never overwritten.
+/// qualifies when installing over its backup changes it and reproduces the file
+/// on disk, so a user edit made after install is never overwritten, and a backup
+/// that already holds our registration (a second `init`) is not put back.
 fn restorable_backups(
     agent: &dyn AgentIntegration,
     exe_path: &str,
 ) -> Vec<(std::path::PathBuf, Vec<u8>)> {
-    plan_begin();
-    let (written, read) = planned_install(agent, exe_path);
+    let (written, read) = planned_install(agent, exe_path, &[]);
     let mut paths: Vec<_> = written.into_iter().map(|(path, _, _)| path).collect();
     // An installer that finds its registration already there writes nothing, so
     // the files it read are candidates too.
@@ -323,7 +355,6 @@ fn restorable_backups(
         name.push(".bak");
         if let Ok(bytes) = std::fs::read(&name)
             && let Ok(text) = String::from_utf8(bytes.clone())
-            && !names_us(&text)
         {
             backups.push((path, bytes, text));
         }
@@ -331,13 +362,11 @@ fn restorable_backups(
     if backups.is_empty() {
         return Vec::new();
     }
-    plan_begin_over(
-        backups
-            .iter()
-            .map(|(p, _, t)| (p.clone(), t.clone()))
-            .collect(),
-    );
-    let (reinstalled, _) = planned_install(agent, exe_path);
+    let seeds: Vec<_> = backups
+        .iter()
+        .map(|(p, _, t)| (p.clone(), t.clone()))
+        .collect();
+    let (reinstalled, _) = planned_install(agent, exe_path, &seeds);
     backups
         .into_iter()
         .filter(|(path, bytes, _)| {

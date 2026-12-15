@@ -203,3 +203,53 @@ fn keeps_an_edit_made_after_install() {
     assert!(after.contains("\"edited\": 1"), "{after}");
     assert!(!after.contains("--pre-hook"), "{after}");
 }
+
+/// The other way round: a settings file broken after install must not hide
+/// `.claude.json`, which the installer reads after it.
+#[test]
+fn restores_one_file_when_an_earlier_one_of_the_host_broke_after_install() {
+    let (home, seeded) = seeded_home("--claude");
+    let theirs = std::fs::read(
+        seeded
+            .iter()
+            .find(|p| p.ends_with(".claude.json"))
+            .expect("claude.json seeded"),
+    )
+    .expect("read");
+    run(home.path(), &["init", "--claude"]);
+    let settings = home.path().join(".claude/settings.json");
+    std::fs::write(&settings, "{\n  // broken\n}\n").expect("break");
+    run(home.path(), &["reset", "--claude"]);
+    assert_eq!(
+        std::fs::read(home.path().join(".claude.json")).expect("read"),
+        theirs
+    );
+}
+
+/// A server of the user's that happens to be named `omni` is theirs; its backup
+/// still restores.
+#[test]
+fn restores_a_config_holding_an_unrelated_server_named_omni() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let path = home.path().join(".gemini/settings.json");
+    std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    let theirs = "{\"mcpServers\":{\"omni\":{\"command\":\"/opt/their/tool\"}}}";
+    std::fs::write(&path, theirs).expect("seed");
+    run(home.path(), &["init", "--gemini"]);
+    run(home.path(), &["reset", "--gemini"]);
+    assert_eq!(std::fs::read_to_string(&path).expect("read"), theirs);
+}
+
+/// Discovery runs the installer; its "registered" lines must not reach the user.
+#[test]
+fn prints_no_install_report_while_resetting() {
+    let (home, _) = seeded_home("--claude");
+    run(home.path(), &["init", "--claude"]);
+    let out = run(home.path(), &["reset", "--claude"]);
+    let text = said(&out);
+    assert!(text.contains("Removed"), "{text}");
+    assert!(
+        !text.contains("registered") && !text.contains("Installed"),
+        "{text}"
+    );
+}
