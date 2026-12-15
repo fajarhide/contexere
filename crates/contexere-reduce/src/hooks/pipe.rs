@@ -552,19 +552,29 @@ fn persist<E: Write>(
         }
     }
 
-    let transcript_load = Transcript::load(&result.session_id);
-    if let Some(mut transcript) = transcript_load {
-        if let Err(e) = transcript.mark_last_completed(result.best_output())
-            && cfg!(debug_assertions)
-        {
-            let _ = writeln!(error, "[contexere:debug] transcript complete error: {}", e);
-        }
-        if let Some(guard) = session.as_ref().and_then(|m| m.lock().ok())
-            && let Err(e) = transcript.snapshot_state(&guard)
-            && cfg!(debug_assertions)
-        {
-            let _ = writeln!(error, "[contexere:debug] transcript snapshot error: {}", e);
-        }
+    transcript_finish(&result.session_id, session, result.best_output(), error);
+}
+
+/// Marks the run completed and snapshots the state in one locked write, as the
+/// dispatcher does since #1217: three saves per run became two, counting the early
+/// save `transcript_begin` keeps in case the child is killed (#1250).
+fn transcript_finish<E: Write>(
+    session_id: &str,
+    session: &Option<Arc<Mutex<SessionState>>>,
+    output: &str,
+    error: &mut E,
+) {
+    let Some(mut transcript) = Transcript::load(session_id) else {
+        return;
+    };
+    let saved = match session.as_ref().and_then(|m| m.lock().ok()) {
+        Some(guard) => transcript.finish(output, &guard),
+        None => transcript.mark_last_completed(output),
+    };
+    if let Err(e) = saved
+        && cfg!(debug_assertions)
+    {
+        let _ = writeln!(error, "[contexere:debug] transcript finish error: {}", e);
     }
 }
 
@@ -790,6 +800,28 @@ fn extract_command_from_pipeline(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The end of a pipe run is one transcript write, entry and snapshot together (#1250).
+    #[test]
+    fn finishes_a_pipe_run_in_one_transcript_write() {
+        use crate::store::transcript::{IO_COUNT, MOCK_TRANSCRIPT_DIR};
+        let dir = tempfile::tempdir().expect("tempdir");
+        MOCK_TRANSCRIPT_DIR.with(|d| *d.borrow_mut() = Some(dir.path().to_path_buf()));
+        let mut begun = Transcript::load_or_new("pipe_1250", "/project");
+        begun
+            .append_entry(TranscriptEntry::new_input("in", Some("cargo")))
+            .expect("early save");
+        let session = Some(Arc::new(Mutex::new(SessionState::new())));
+
+        IO_COUNT.with(|c| *c.borrow_mut() = (0, 0, 0));
+        transcript_finish("pipe_1250", &session, "out", &mut Vec::new());
+
+        assert_eq!(IO_COUNT.with(|c| c.borrow().1), 1, "writes");
+        let t = Transcript::load("pipe_1250").expect("saved");
+        assert_eq!(t.entries[0].result.as_deref(), Some("out"));
+        assert!(t.session_state.is_some());
+        MOCK_TRANSCRIPT_DIR.with(|d| *d.borrow_mut() = None);
+    }
 
     /// The flag beats the environment (#360).
     #[test]
