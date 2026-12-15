@@ -1239,10 +1239,11 @@ fn redact_after_operator(line: &str) -> Option<(String, u32)> {
         if redact_assignment(key, judged).is_some() {
             // The text after a quoted value stays only when its end is certain (#1117,
             // #1126). An unquoted word ends at whitespace or an operator, unless a quote or
-            // a trailing backslash could carry it on (#1261); then it is hidden to the end.
+            // a backslash could carry it on, or another assignment follows that this pass
+            // would not judge (#1261, review of #1264); then it is hidden to the end.
             let cut = if value.starts_with(['"', '\'']) {
                 quoted_end(rest).unwrap_or(rest.len())
-            } else if value.contains(['"', '\'', '`', '\\']) {
+            } else if value.contains(['"', '\'', '`', '\\']) || rest[value.len()..].contains('=') {
                 rest.len()
             } else {
                 value.len()
@@ -1822,6 +1823,10 @@ mod tests {
         let (out, _) = redact_in_place(line).expect("hidden");
         assert!(!out.contains("opaque-literal"), "{out}");
         assert!(out.contains("&& npm start"), "{out}");
+        // A second assignment after it is not judged here, so it is hidden too.
+        let two = "run `bash -c \"export API_TOKEN=opaque-one DB_SECRET=opaque-two && npm start\"`";
+        let (out, _) = redact_in_place(two).expect("hidden");
+        assert!(!out.contains("opaque-two"), "{out}");
     }
 
     /// Shapes that reached the model with the secret in them (GHSA-4fjc-frjg-fj9v).
