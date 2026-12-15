@@ -1700,7 +1700,10 @@ mod tests {
         let again = Ledger::new(&store, "s1")
             .with_project("/repo-compact")
             .project(&payload);
-        assert!(again.is_none(), "folded against a pre-compaction print: {again:?}");
+        assert!(
+            again.is_none(),
+            "folded against a pre-compaction print: {again:?}"
+        );
 
         // A sibling that never compacted still draws on the same sighting.
         let sibling = Ledger::new(&store, "s2")
