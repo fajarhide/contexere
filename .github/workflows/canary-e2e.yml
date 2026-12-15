@@ -44,6 +44,11 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap socat
+          # Claude Code's sandbox troubleshooting page: a bwrap AppArmor profile, then the sysctl.
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' \
+            '  include if exists <local/bwrap>' '}' | sudo tee /etc/apparmor.d/bwrap > /dev/null
+          sudo systemctl reload apparmor
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           npm install -g @anthropic-ai/claude-code
           claude --version
@@ -165,7 +170,8 @@ jobs:
             echo "::endgroup::"
           done
           if ! grep -q -F "$SERVICE_API_KEY" "$RUNNER_TEMP/service.log"; then
-            echo "::warning::the real key never reached service.test, so run a proves less: check that masking substitution ran"
+            echo "::error::the real key never reached service.test, so masking substitution was not exercised"
+            exit 1
           fi
 
       # Pass is zero hits. Hits print path, line and encoding, never the line.
