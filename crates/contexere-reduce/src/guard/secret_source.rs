@@ -222,7 +222,9 @@ fn wildcard_match(pattern: &str, text: &str) -> bool {
                 return false;
             };
             let segment_end = rest.find('/').unwrap_or(rest.len());
-            (0..=segment_end).any(|i| wildcard_match(tail, &rest[i..]))
+            (0..=segment_end)
+                .filter_map(|i| rest.get(i..))
+                .any(|r| wildcard_match(tail, r))
         }
     }
 }
