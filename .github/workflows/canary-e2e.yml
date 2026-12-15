@@ -171,3 +171,17 @@ jobs:
           done
           CONTEXERE_E2E_CANARY="$SERVICE_API_KEY" CONTEXERE_E2E_ROOTS="$roots" \
             cargo test --locked --test canary_e2e -- --ignored --nocapture
+
+      # Runs after the search so a leak is still reported, then fails the job when a
+      # run did not finish: a scenario that never ran proves nothing about masking.
+      - name: Fail when a Claude run did not complete
+        if: always()
+        run: |
+          failed=0
+          for r in a b; do
+            if ! jq -e '.is_error == false' "$OUT/run-$r.json" > /dev/null 2>&1; then
+              echo "::error::run $r did not complete (no JSON, or is_error is not false)"
+              failed=1
+            fi
+          done
+          exit "$failed"
