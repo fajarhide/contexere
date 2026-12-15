@@ -8,6 +8,7 @@ Every `CONTEXERE_*` variable the binary reads. Grouped by why you would reach fo
 |---|---|
 | `CONTEXERE_PASSTHROUGH=1` | Skip the pipeline entirely. Raw output, every time. |
 | `CONTEXERE_SECRET_SOURCES=~/.portal-key:conf/prod.ini` | More credential sources, colon separated and matched as a path suffix. Printing one is refused like `.env`. |
+| `CONTEXERE_DEV_ENV=/work/app/.env.local:/work/*/.env.development` | `.env` files you mark dev-only, colon separated; `~/` and `*` (one path segment) allowed. Printing one is allowed when it sits inside a git work tree, never directly in your home directory, and a live key inside it is still redacted. `doctor` lists them. |
 
 This is the first thing to reach for when you suspect Contexere changed something it should
 not have, and the thing to set when you need exact bytes from a file read through your
