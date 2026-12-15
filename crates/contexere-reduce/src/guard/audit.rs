@@ -140,8 +140,11 @@ mod tests {
         let dir = tempfile::tempdir().expect("make a temp dir");
         let p = dir.path().join("audit.jsonl");
         std::fs::write(&p, "old\n").expect("seed the log");
-        // A directory at `.1` makes renaming the live file onto it fail.
-        std::fs::create_dir_all(dir.path().join("audit.jsonl.1").join("x")).expect("block .1");
+        // Two non-empty directories: renaming `.1` onto `.2` fails.
+        for n in ["1", "2"] {
+            std::fs::create_dir_all(dir.path().join(format!("audit.jsonl.{n}")).join("x"))
+                .expect("block the rotation");
+        }
         assert!(record_capped(&p, "a", "pre_hook", "~/.key", None, 1).is_err());
         assert_eq!(std::fs::read_to_string(&p).expect("read the log"), "old\n");
     }
