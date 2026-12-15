@@ -50,6 +50,8 @@ Contexere는 모델이 읽기 전에 모델에 필요 없는 것을 걷어냅니
 brew install fajarhide/tap/contexere
 ```
 
+Apple silicon Mac에서는 데스크톱 앱도 함께 설치되며, `brew upgrade fajarhide/tap/contexere`로 둘 다 같은 버전을 유지합니다. `contexere app`으로 엽니다.
+
 | 환경 | 명령 |
 |---|---|
 | macOS, Linux, WSL | `curl -fsSL omni.weekndlabs.com/install \| bash` |

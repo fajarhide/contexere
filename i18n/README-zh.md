@@ -50,6 +50,8 @@ Contexere 在模型读取之前，去掉模型不需要的内容。没有任何�
 brew install fajarhide/tap/contexere
 ```
 
+在 Apple silicon Mac 上,这条命令也会安装桌面应用,`brew upgrade fajarhide/tap/contexere` 会让两者保持同一版本。用 `contexere app` 打开。
+
 | 平台 | 命令 |
 |---|---|
 | macOS, Linux, WSL | `curl -fsSL omni.weekndlabs.com/install \| bash` |

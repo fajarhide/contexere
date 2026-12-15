@@ -41,6 +41,18 @@ Angka yang sama dengan yang dicetak `contexere stats`, di peramban. Hanya baca,
 membaca basis data yang sama, dan mengikat `127.0.0.1` dan tidak yang lain.
 Ctrl-C menghentikannya.
 
+## `app`
+
+```sh
+contexere app
+```
+
+Membuka aplikasi desktop. Di Mac Apple silicon, `brew install fajarhide/tap/contexere`
+memasang aplikasi di samping CLI dan `brew upgrade` memperbarui keduanya bersamaan,
+jadi perintah ini membuka salinan itu lebih dulu, lalu yang ada di `/Applications`
+atau `~/Applications`. Di Linux, aplikasinya adalah `.deb` atau `.AppImage` di
+halaman rilis.
+
 ## `diff`
 
 ```sh

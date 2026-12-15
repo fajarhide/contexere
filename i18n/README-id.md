@@ -51,6 +51,8 @@ Biayanya sekitar 21 ms per perintah. Penghematan tergantung pada apa yang dikerj
 brew install fajarhide/tap/contexere
 ```
 
+Di Mac Apple silicon, perintah ini sekaligus memasang aplikasi desktop, dan `brew upgrade fajarhide/tap/contexere` menjaga keduanya di versi yang sama. Buka dengan `contexere app`.
+
 | Di mana | Perintah |
 |---|---|
 | macOS, Linux, WSL | `curl -fsSL omni.weekndlabs.com/install \| bash` |

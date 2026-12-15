@@ -38,6 +38,17 @@ contexere dashboard --port 8080     # default 7717
 The same numbers `contexere stats` prints, in a browser. Read-only, reads the same
 database, and binds `127.0.0.1` and nothing else. Ctrl-C stops it.
 
+## `app`
+
+```sh
+contexere app
+```
+
+Opens the desktop app. On an Apple silicon Mac, `brew install fajarhide/tap/contexere`
+puts the app beside the CLI and `brew upgrade` moves both together, so this opens
+that copy first, then one in `/Applications` or `~/Applications`. On Linux the app
+is the `.deb` or `.AppImage` on the releases page.
+
 ## `diff`
 
 ```sh

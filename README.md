@@ -56,6 +56,8 @@ It costs about 21 ms per command. Savings depend on what your agent does; run `c
 brew install fajarhide/tap/contexere
 ```
 
+On an Apple silicon Mac this also installs the desktop app, and `brew upgrade fajarhide/tap/contexere` keeps both on the same version. Open it with `contexere app`.
+
 | Where | Command |
 |---|---|
 | macOS, Linux, WSL | `curl -fsSL omni.weekndlabs.com/install \| bash` |

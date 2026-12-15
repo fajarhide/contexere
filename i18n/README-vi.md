@@ -50,6 +50,8 @@ Chi phí khoảng 21 ms cho mỗi lệnh. Mức tiết kiệm phụ thuộc vào
 brew install fajarhide/tap/contexere
 ```
 
+Trên Mac Apple silicon, lệnh này cài luôn ứng dụng desktop, và `brew upgrade fajarhide/tap/contexere` giữ cả hai cùng phiên bản. Mở bằng `contexere app`.
+
 | Ở đâu | Lệnh |
 |---|---|
 | macOS, Linux, WSL | `curl -fsSL omni.weekndlabs.com/install \| bash` |
