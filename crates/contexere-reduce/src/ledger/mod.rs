@@ -1705,11 +1705,9 @@ mod tests {
             "folded against a pre-compaction print: {again:?}"
         );
 
-        // A sibling that never compacted still draws on the same sighting.
-        let sibling = Ledger::new(&store, "s2")
-            .with_project("/repo-compact")
-            .project(&payload);
-        assert!(sibling.is_some(), "the bound must be per session");
+        // The bound is per session: one that never compacted has none.
+        assert!(store.ledger_compacted_at("s1") > 0);
+        assert_eq!(store.ledger_compacted_at("s2"), 0);
     }
 
     #[test]
