@@ -27,6 +27,7 @@
   - [init](reference/cmd/init.md)
   - [doctor](reference/cmd/doctor.md)
   - [scan](reference/cmd/scan.md)
+  - [skills](reference/cmd/skills.md)
   - [stats](reference/cmd/stats.md)
   - [exec](reference/cmd/exec.md)
   - [retrieve](reference/cmd/retrieve.md)

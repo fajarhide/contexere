@@ -104,6 +104,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         "SET UP",
+        "skills",
+        "Show which agents' skill copies drifted from your source folder",
+    ),
+    (
+        "SET UP",
         "update",
         "Upgrade Contexere to the latest release",
     ),
@@ -495,6 +500,7 @@ fn main() {
                     }
                 }
                 "scan" => std::process::exit(cli::scan::run(&args)),
+                "skills" => std::process::exit(cli::skills::run(&args)),
                 "doctor" => {
                     if let Err(e) = cli::doctor::run(&args) {
                         eprintln!("[contexere] Doctor error: {}", e);

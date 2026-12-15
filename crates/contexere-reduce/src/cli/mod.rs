@@ -19,6 +19,7 @@ pub mod retrieve;
 pub mod rewrite;
 pub mod scan;
 pub mod session;
+pub mod skills;
 pub mod stats;
 pub mod update;
 
