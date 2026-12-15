@@ -77,6 +77,7 @@ pub fn sniff(input: &str) -> Option<Structured> {
     sniff_diff(trimmed)
         .or_else(|| sniff_json(trimmed))
         .or_else(|| sniff_ndjson(trimmed))
+        .or_else(|| sniff_json_stream(trimmed))
         .or_else(|| sniff_json_shaped(trimmed))
         .or_else(|| sniff_yaml(trimmed))
         .or_else(|| sniff_delimited(trimmed))
@@ -198,6 +199,33 @@ fn sniff_ndjson(trimmed: &str) -> Option<Structured> {
     None
 }
 
+/// Values printed one after another, as `jq 'a, b, c'` does, pretty-printed so no
+/// line is a value on its own, and maybe cut by `head` inside the last (#1260).
+/// At least one complete object or array, every value parses, and only the end may
+/// be missing, so `1 passed` or `[1/3] Building` stay text.
+fn sniff_json_stream(trimmed: &str) -> Option<Structured> {
+    if trimmed.len() > MAX_PARSE_BYTES {
+        return None;
+    }
+    let mut stream = serde_json::Deserializer::from_str(trimmed).into_iter::<serde_json::Value>();
+    let (mut values, mut nested) = (0usize, false);
+    let mut cut = false;
+    for value in stream.by_ref() {
+        match value {
+            Ok(v) => {
+                values += 1;
+                nested |= v.is_object() || v.is_array();
+            }
+            Err(e) if e.is_eof() => {
+                cut = true;
+                break;
+            }
+            Err(_) => return None,
+        }
+    }
+    (nested && (values >= 2 || (values == 1 && cut))).then_some(Structured::Json)
+}
+
 fn sniff_yaml(trimmed: &str) -> Option<Structured> {
     let lines: Vec<&str> = trimmed.lines().filter(|l| !l.trim().is_empty()).collect();
     if lines.is_empty() {
@@ -301,6 +329,27 @@ fn non_empty_lines(text: &str) -> Vec<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `jq 'a, b'` output, whole or cut by `head`, is JSON; text that opens with a
+    /// value is not (#1260).
+    #[test]
+    fn recognizes_jq_streams_without_claiming_text() {
+        for stream in [
+            "12\n[\n  \"a\",\n  \"b\"\n]\n{\n  \"c\": 1\n}",
+            "{\n  \"a\": 1\n}\n{\n  \"b\": {\n    \"c\":",
+        ] {
+            assert_eq!(sniff(stream), Some(Structured::Json), "{stream}");
+        }
+        for text in [
+            "1 passed; 0 failed",
+            "[1/3] Building crate",
+            "42",
+            "12\n13\n14",
+            "{\n  \"a\": 1\n} trailing words",
+        ] {
+            assert_eq!(sniff(text), None, "{text}");
+        }
+    }
 
     #[test]
     fn detects_json_object() {
