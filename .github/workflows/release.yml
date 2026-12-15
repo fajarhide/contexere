@@ -142,6 +142,9 @@ jobs:
           b=src-tauri/target/release/bundle
           if [ "${{ runner.os }}" = "macOS" ]; then
             cp $b/dmg/*.dmg "$GITHUB_WORKSPACE/dist/contexere-desktop-$tag-aarch64-apple-darwin.dmg"
+            # The brew formula installs this beside the CLI (#1284). A formula cannot
+            # mount a .dmg inside Homebrew's build sandbox, so it gets a tarball.
+            COPYFILE_DISABLE=1 tar -czf "$GITHUB_WORKSPACE/dist/contexere-desktop-$tag-aarch64-apple-darwin.app.tar.gz" -C $b/macos Contexere.app
           else
             cp $b/deb/*.deb "$GITHUB_WORKSPACE/dist/contexere-desktop-$tag-amd64.deb"
             cp $b/appimage/*.AppImage "$GITHUB_WORKSPACE/dist/contexere-desktop-$tag-x86_64.AppImage"

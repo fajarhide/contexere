@@ -8,6 +8,13 @@ class Contexere < Formula
     on_arm do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-aarch64-apple-darwin.tar.gz"
       sha256 "09dbcde79565341fa2a99efa8e0be65273b0fec3d7b4c512dd85215ae69c25ff"
+
+      # The desktop app moves with the CLI on every upgrade (#1284). A resource does not
+      # see the formula's version, so the release script writes it into this url.
+      resource "desktop" do
+        url "https://github.com/fajarhide/contexere/releases/download/v0.9.4/contexere-desktop-v0.9.4-aarch64-apple-darwin.app.tar.gz"
+        sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+      end
     end
     on_intel do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-x86_64-apple-darwin.tar.gz"
@@ -28,6 +35,8 @@ class Contexere < Formula
 
   def install
     bin.install "contexere"
+    # Staging strips the archive's top folder, so the working dir is the app's inside.
+    resource("desktop").stage { (prefix/"Contexere.app").install Dir["*"] } if OS.mac? && Hardware::CPU.arm?
   end
 
   def caveats
@@ -36,6 +45,7 @@ class Contexere < Formula
         contexere init         # pick your agents (interactive)
         contexere doctor       # check the hooks fire and redact
         contexere stats        # what it saved on your own history
+        contexere app          # open the desktop app (Apple silicon Macs)
 
       0.9.0 no longer installs `omni`. Hooks that still call it stop working:
       run `contexere init` again.

@@ -47,9 +47,17 @@ SHA_X86_LINUX=$(fetch_sha "x86_64-unknown-linux-musl")
 # The desktop cask moves with the formula, or brew upgrade leaves the app on the old
 # release (#1255).
 DMG="contexere-desktop-v${VERSION}-aarch64-apple-darwin.dmg"
-SHA_DESKTOP=$(awk -v f="$DMG" '$2 == f || $2 == "*" f { print $1 }' "$TMP_SUMS")
+sum_of() { awk -v f="$1" '$2 == f || $2 == "*" f { print $1 }' "$TMP_SUMS"; }
+SHA_DESKTOP=$(sum_of "$DMG")
 if [ -z "$SHA_DESKTOP" ]; then
     echo "ERROR: Could not find SHA for ${DMG} in SHA256SUMS" >&2
+    exit 1
+fi
+# The formula installs the app beside the CLI on Apple silicon (#1284).
+APP_TGZ="contexere-desktop-v${VERSION}-aarch64-apple-darwin.app.tar.gz"
+SHA_APP=$(sum_of "$APP_TGZ")
+if [ -z "$SHA_APP" ]; then
+    echo "ERROR: Could not find SHA for ${APP_TGZ} in SHA256SUMS" >&2
     exit 1
 fi
 
@@ -70,11 +78,16 @@ update_cask() {
 echo "Updating contexere.rb..."
 
 # Use awk to find the url line and replace the sha256 line immediately following it
+# The desktop url is matched first: it also names aarch64-apple-darwin, and it carries a
+# literal version because a resource cannot read the formula's.
 awk -v mac_arm="$SHA_AARCH64_MACOS" \
     -v mac_intel="$SHA_X86_MACOS" \
     -v lin_arm="$SHA_AARCH64_LINUX" \
     -v lin_intel="$SHA_X86_LINUX" \
+    -v app="$SHA_APP" \
+    -v ver="$VERSION" \
     '
+    /contexere-desktop-v.*\.app\.tar\.gz/ { gsub(/v[0-9][0-9.]*[0-9]/, "v" ver); print; getline; sub(/sha256 ".*"/, "sha256 \"" app "\""); print; next }
     /aarch64-apple-darwin/ { print; getline; sub(/sha256 ".*"/, "sha256 \"" mac_arm "\""); print; next }
     /x86_64-apple-darwin/ { print; getline; sub(/sha256 ".*"/, "sha256 \"" mac_intel "\""); print; next }
     /aarch64-unknown-linux-musl/ { print; getline; sub(/sha256 ".*"/, "sha256 \"" lin_arm "\""); print; next }
@@ -97,6 +110,7 @@ echo "  X86_64_MACOS:  ${SHA_X86_MACOS}"
 echo "  AARCH64_LINUX: ${SHA_AARCH64_LINUX}"
 echo "  X86_64_LINUX:  ${SHA_X86_LINUX}"
 echo "  DESKTOP_DMG:   ${SHA_DESKTOP}"
+echo "  DESKTOP_APP:   ${SHA_APP}"
 echo ""
 
 # ─────────────────────────────────────────────────────────
