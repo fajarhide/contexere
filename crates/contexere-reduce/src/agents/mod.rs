@@ -345,13 +345,28 @@ fn command_runs_us(command: &str) -> bool {
         })
 }
 
-/// Whether a config's `command` fields run our binary. Read by field, so a server
-/// the user named `omni` that runs another program does not count.
+/// Whether a `paths` entry loads our OpenClaw plugin, under its current or pre-0.8.6 id.
+fn path_loads_us(path: &serde_json::Value) -> bool {
+    path.as_str().is_some_and(|p| {
+        let name = p
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(p);
+        matches!(name, "contexere" | "omni-signal-engine")
+    })
+}
+
+/// Whether a config's `command` fields run our binary, or its plugin `paths` load
+/// our plugin. Read by field, so a server the user named `omni` that runs another
+/// program does not count.
 fn holds_our_command(text: &str) -> bool {
     fn walk(value: &serde_json::Value) -> bool {
         match value {
             serde_json::Value::Object(map) => map.iter().any(|(key, v)| {
-                (key == "command" && v.as_str().is_some_and(command_runs_us)) || walk(v)
+                (key == "command" && v.as_str().is_some_and(command_runs_us))
+                    || (key == "paths" && v.as_array().is_some_and(|a| a.iter().any(path_loads_us)))
+                    || walk(v)
             }),
             serde_json::Value::Array(items) => items.iter().any(walk),
             _ => false,

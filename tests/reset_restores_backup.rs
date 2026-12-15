@@ -284,3 +284,23 @@ fn skips_a_backup_holding_an_old_omni_hook() {
         );
     }
 }
+
+#[test]
+fn skips_a_backup_loading_the_old_openclaw_plugin() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let old_dir = home.path().join(".openclaw/plugins/omni-signal-engine");
+    std::fs::create_dir_all(&old_dir).expect("mkdir");
+    let path = home.path().join(".openclaw/openclaw.json");
+    let theirs = serde_json::json!({
+        "plugins": { "enabled": true, "load": { "paths": [old_dir.to_string_lossy()] } }
+    })
+    .to_string();
+    std::fs::write(&path, &theirs).expect("seed");
+    run(home.path(), &["init", "--openclaw"]);
+    run(home.path(), &["reset", "--openclaw"]);
+    let after = std::fs::read_to_string(&path).expect("read");
+    assert!(
+        !after.contains("omni-signal-engine"),
+        "restored a load path to a deleted plugin: {after}"
+    );
+}
