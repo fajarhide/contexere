@@ -357,7 +357,7 @@ fn hooks_awaiting_review(config: &str, hooks_path: &str) -> Vec<&'static str> {
 
 /// `$CODEX_HOME` first, then `~/.codex`: installing to the fallback while the
 /// host uses the override writes a config Codex never loads.
-fn get_codex_dir() -> PathBuf {
+pub fn get_codex_dir() -> PathBuf {
     codex_dir_from(std::env::var_os("CODEX_HOME"), dirs::home_dir())
 }
 

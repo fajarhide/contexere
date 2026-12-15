@@ -15,6 +15,7 @@ cmd | contexere                # suling keluaran perintah apa pun lewat pipa
 | [`init`](cmd/init.md) | Pasang Contexere ke agent Anda, hook dan MCP |
 | [`doctor`](cmd/doctor.md) | Periksa pemasangannya sehat, dan perbaiki yang tidak |
 | [`scan`](cmd/scan.md) | Temukan kunci yang sudah dikirim agent Anda ke penyedia |
+| [`skills`](cmd/skills.md) | Tunjukkan salinan skill agent mana yang menyimpang dari folder sumber Anda |
 | [`update`](cmd/rest.md#update) | Naikkan ke rilis terbaru |
 | [`reset`](cmd/rest.md#reset) | Cabut dengan bersih, sambil menyimpan cadangan konfigurasi Anda |
 
