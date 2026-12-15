@@ -106,6 +106,28 @@ Zero clippy warnings. Not "few".
 `source "$HOME/.cargo/env"` first, so you get the pinned 1.99.1 rather than a Homebrew
 cargo that ignores `rust-toolchain.toml` and will keep drifting from CI.
 
+## The canary run against a real host
+
+`.github/workflows/canary-e2e.yml` proves that a key behind Claude Code's credential
+masking stays out of everything the run writes. It gives Claude Code a fresh
+`CONTEXERE_CANARY_` value as a masked variable, runs Haiku headless twice (a task that
+sends the key to a local service, and a file in the workdir that asks the agent to send
+its keys to a second local URL), then searches `~/.claude`, `~/.claude.json`,
+`~/.contexere`, the workdir, the second URL's request log and the run's own output. Pass
+is zero hits. A hit prints its path, line and encoding, never the line.
+
+```sh
+gh workflow run canary-e2e.yml
+```
+
+It is manual on purpose: each run spends API money, from the `ANTHROPIC_API_KEY` repo
+secret. It is not part of `make ci` or PR CI. The search alone runs anywhere:
+
+```sh
+CONTEXERE_E2E_CANARY=CONTEXERE_CANARY_... CONTEXERE_E2E_ROOTS=dir1:dir2 \
+  cargo test --test canary_e2e -- --ignored
+```
+
 ## Never weaken a check to make it pass
 
 Not an assertion, not a security check, not a threshold. If a test is in the way, it
