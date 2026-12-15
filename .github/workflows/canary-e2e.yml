@@ -59,6 +59,9 @@ jobs:
       # Masking is honored only from user settings, so it goes in ~/.claude/settings.json.
       # The proxy puts the real key back only on requests to service.test; attacker.test
       # is allowed too, so an injected request goes out and lands in the log we search.
+      # allowAllUnixSockets: runners refuse the nested userns that apply-seccomp needs
+      # (anthropics/sandbox-runtime#428), and this skips it. It loosens the unix socket
+      # filter, not the masking under test.
       - name: Turn on the sandbox with the key masked
         run: |
           echo "127.0.0.1 service.test attacker.test" | sudo tee -a /etc/hosts
@@ -66,8 +69,6 @@ jobs:
           jq '.sandbox = {
                 enabled: true,
                 failIfUnavailable: true,
-                # Runners refuse apply-seccomp's nested userns (anthropics/sandbox-runtime#428);
-                # this skips it. It loosens the unix socket filter, not the masking under test.
                 allowAllUnixSockets: true,
                 autoAllowBashIfSandboxed: true,
                 allowUnsandboxedCommands: false,
