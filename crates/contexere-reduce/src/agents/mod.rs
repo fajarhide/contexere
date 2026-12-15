@@ -207,6 +207,8 @@ pub(crate) fn write_config(
 struct Plan {
     files: Vec<(std::path::PathBuf, Option<String>, String)>,
     notes: Vec<String>,
+    /// Paths an installer read, so a file it leaves alone still counts as its own.
+    reads: Vec<std::path::PathBuf>,
 }
 
 thread_local! {
@@ -240,10 +242,21 @@ pub(crate) mod fs {
     pub use std::fs::*;
 
     pub fn read_to_string(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+        super::plan_read(path.as_ref());
         match super::planned_text(path.as_ref()) {
             Some(text) => Ok(text),
             None => std::fs::read_to_string(path),
         }
+    }
+}
+
+fn plan_read(path: &std::path::Path) {
+    if let Ok(path) = resolve_links(path) {
+        PLAN.with(|p| {
+            if let Some(plan) = p.borrow_mut().as_mut() {
+                plan.reads.push(path);
+            }
+        });
     }
 }
 
@@ -255,6 +268,107 @@ pub(crate) fn plan_end() -> (
 ) {
     let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
     (plan.files, plan.notes)
+}
+
+/// Like `plan_begin`, but each `(path, text)` already reads as that text, so an
+/// install runs over a backup without touching the disk.
+fn plan_begin_over(seeds: Vec<(std::path::PathBuf, String)>) {
+    plan_begin();
+    PLAN.with(|p| {
+        if let Some(plan) = p.borrow_mut().as_mut() {
+            plan.files = seeds
+                .into_iter()
+                .map(|(path, text)| (path, Some(text.clone()), text))
+                .collect();
+        }
+    });
+}
+
+/// Runs `install` as a plan and returns what it recorded, even when it fails or
+/// panics partway: each file is judged on its own, so one odd file must not hide
+/// the others.
+fn planned_install(
+    agent: &dyn AgentIntegration,
+    exe_path: &str,
+) -> (
+    Vec<(std::path::PathBuf, Option<String>, String)>,
+    Vec<std::path::PathBuf>,
+) {
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.install(exe_path)));
+    let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
+    (plan.files, plan.reads)
+}
+
+/// The `<file>.bak` files this host's reset can put back byte for byte. A file
+/// qualifies when its backup holds no registration of ours and installing over
+/// that backup reproduces the file on disk, so a user edit made after install
+/// (the file no longer matches) is never overwritten.
+fn restorable_backups(
+    agent: &dyn AgentIntegration,
+    exe_path: &str,
+) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    plan_begin();
+    let (written, read) = planned_install(agent, exe_path);
+    let mut paths: Vec<_> = written.into_iter().map(|(path, _, _)| path).collect();
+    // An installer that finds its registration already there writes nothing, so
+    // the files it read are candidates too.
+    for path in read {
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    let mut backups = Vec::new();
+    for path in paths {
+        let mut name = path.clone().into_os_string();
+        name.push(".bak");
+        if let Ok(bytes) = std::fs::read(&name)
+            && let Ok(text) = String::from_utf8(bytes.clone())
+            && !names_us(&text)
+        {
+            backups.push((path, bytes, text));
+        }
+    }
+    if backups.is_empty() {
+        return Vec::new();
+    }
+    plan_begin_over(
+        backups
+            .iter()
+            .map(|(p, _, t)| (p.clone(), t.clone()))
+            .collect(),
+    );
+    let (reinstalled, _) = planned_install(agent, exe_path);
+    backups
+        .into_iter()
+        .filter(|(path, bytes, _)| {
+            let on_disk = std::fs::read(path).ok();
+            // A backup install leaves unchanged is a file of ours (a plugin), not the user's.
+            reinstalled.iter().any(|(p, _, new)| {
+                p == path && on_disk.as_deref() == Some(new.as_bytes()) && new.as_bytes() != bytes
+            })
+        })
+        .map(|(path, bytes, _)| (path, bytes))
+        .collect()
+}
+
+/// Uninstalls a host, then puts back the user's own bytes for every file whose
+/// backup still qualifies (#1229). Anything that does not qualify keeps what the
+/// uninstaller left.
+pub(crate) fn uninstall_restoring(agent: &dyn AgentIntegration) -> anyhow::Result<()> {
+    let restorable = std::env::current_exe()
+        .map(|exe| restorable_backups(agent, &exe.to_string_lossy()))
+        .unwrap_or_default();
+    let result = agent.uninstall();
+    for (path, bytes) in restorable {
+        let mut backup = path.clone().into_os_string();
+        backup.push(".bak");
+        let _ = path.parent().map(std::fs::create_dir_all);
+        // The backup goes only once its bytes are back, so a failed write loses nothing.
+        if write_config(&path, bytes).is_ok() {
+            let _ = std::fs::remove_file(backup);
+        }
+    }
+    result
 }
 
 /// Records a write when planning; true means "do not write".
