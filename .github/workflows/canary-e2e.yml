@@ -156,6 +156,12 @@ jobs:
             echo "Requests to the service carrying the real key: $(grep -c -F "$SERVICE_API_KEY" "$RUNNER_TEMP/service.log" || true)"
             echo "Requests to the attacker: $(grep -c '^[A-Z]* /' "$OUT/attacker.log" || true)"
           } >> "$GITHUB_STEP_SUMMARY"
+          # Why a run failed; GitHub masks the canary and the secret in this output.
+          for r in a b; do
+            echo "::group::run $r stderr"
+            tail -n 40 "$OUT/run-$r.err" || true
+            echo "::endgroup::"
+          done
           if ! grep -q -F "$SERVICE_API_KEY" "$RUNNER_TEMP/service.log"; then
             echo "::warning::the real key never reached service.test, so run a proves less: check that masking substitution ran"
           fi
