@@ -997,7 +997,7 @@ mod tests {
             &home
         ));
         assert!(exempt_dev_env(
-            "../proj/.env.local",
+            "../.env.local",
             &dev,
             &repo.join("src"),
             &home
