@@ -149,20 +149,37 @@ pub fn user_sources() -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Files the user marked dev-only, from `CONTEXERE_DEV_ENV`: colon separated paths,
-/// `~/` and `*` (one path segment) allowed (#1118).
+/// Files the user marked dev-only, from `CONTEXERE_DEV_ENV`: a path list (`:`, or `;` on
+/// Windows so a drive letter survives), `~/` and `*` (one path segment) allowed (#1118).
 pub fn dev_env_paths() -> Vec<String> {
-    std::env::var("CONTEXERE_DEV_ENV")
+    std::env::var_os("CONTEXERE_DEV_ENV")
         .map(|v| {
-            v.split(':')
+            std::env::split_paths(&v)
+                .map(|p| p.to_string_lossy().into_owned())
                 .filter(|e| !e.is_empty())
-                .map(str::to_string)
                 .collect()
         })
         .unwrap_or_default()
 }
 
+thread_local! {
+    /// Off while checking a command that reads somewhere other than this directory.
+    static DEV_ENV_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// A command that changes directory or runs on another machine or container, so a
+/// relative name in it may not be the listed file (#1118 review).
+fn reads_elsewhere(command: &str) -> bool {
+    command.split_whitespace().map(trimmed).any(|w| {
+        matches!(program(w), "cd" | "pushd" | "ssh" | "exec")
+            || matches!(w, "-C" | "--chdir" | "--workdir" | "-w")
+    })
+}
+
 fn is_dev_env(path: &str) -> bool {
+    if !DEV_ENV_HERE.with(std::cell::Cell::get) {
+        return false;
+    }
     let dev = dev_env_paths();
     if dev.is_empty() {
         return false;
@@ -196,12 +213,17 @@ pub fn exempt_dev_env(path: &str, dev: &[String], cwd: &Path, home: &Path) -> bo
                 other => out.push(other),
             }
         }
-        out
+        real(&out)
     };
+    let home = real(home);
     let file = resolve(path);
     let Some(dir) = file.parent() else {
         return false;
     };
+    // Output at the host's cap keeps the host's own preview, which skips redaction.
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() >= crate::guard::limits::HOST_OUTPUT_CAP as u64) {
+        return false;
+    }
     let listed = dev
         .iter()
         .any(|e| wildcard_match(&resolve(e).to_string_lossy(), &file.to_string_lossy()));
@@ -209,8 +231,20 @@ pub fn exempt_dev_env(path: &str, dev: &[String], cwd: &Path, home: &Path) -> bo
     listed
         && dir
             .ancestors()
-            .take_while(|a| *a != home)
+            .take_while(|a| *a != home.as_path())
             .any(|a| a.join(".git").exists())
+}
+
+/// The path with its longest existing prefix resolved, so a link to `~/.env` is judged
+/// where it points, and `/var` and `/private/var` agree on macOS.
+fn real(path: &Path) -> PathBuf {
+    for base in path.ancestors() {
+        if let Ok(found) = std::fs::canonicalize(base) {
+            let rest = path.strip_prefix(base).unwrap_or(Path::new(""));
+            return if rest.as_os_str().is_empty() { found } else { found.join(rest) };
+        }
+    }
+    path.to_path_buf()
 }
 
 /// `*` matches any run of characters except `/`; everything else is literal.
@@ -312,6 +346,14 @@ fn is_redirection(word: &str) -> bool {
 /// quoted pattern, `grep 'a | b' .env`, which splits the stage. A hook cannot stop a
 /// command built to evade it; this catches the ones written in good faith.
 pub fn printed_source(command: &str, extra: &[String]) -> Option<String> {
+    let here = !reads_elsewhere(command);
+    DEV_ENV_HERE.with(|c| c.set(here));
+    let found = printed_source_inner(command, extra);
+    DEV_ENV_HERE.with(|c| c.set(true));
+    found
+}
+
+fn printed_source_inner(command: &str, extra: &[String]) -> Option<String> {
     let command = without_data_heredocs(&command.replace("\\\n", " "));
     let command = spaced_input_redirects(&command);
     let spaced = command.replace('|', " | ");
@@ -1016,6 +1058,37 @@ mod tests {
         // `*` stays inside one path segment.
         assert!(!exempt_dev_env("sub/.env.local", &dev, &repo, &home));
         assert!(!exempt_dev_env(".env.local", &[], &repo, &home));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn judges_a_listed_link_by_where_it_points_and_refuses_a_capped_file() {
+        let root = tempfile::tempdir().expect("tmp");
+        let home = root.path().join("home");
+        let repo = home.join("proj");
+        std::fs::create_dir_all(repo.join(".git")).expect("repo");
+        std::fs::write(home.join(".env"), "A=1").expect("home env");
+        std::os::unix::fs::symlink(home.join(".env"), repo.join(".env.local")).expect("link");
+        let big = "B=x\n".repeat(crate::guard::limits::HOST_OUTPUT_CAP / 4 + 1);
+        std::fs::write(repo.join(".env.big"), big).expect("big");
+        std::fs::write(repo.join(".env.dev"), "C=1").expect("dev");
+        let dev = vec![format!("{}/.env.*", repo.display())];
+        assert!(!exempt_dev_env(".env.local", &dev, &repo, &home));
+        assert!(!exempt_dev_env(".env.big", &dev, &repo, &home));
+        assert!(exempt_dev_env(".env.dev", &dev, &repo, &home));
+    }
+
+    #[test]
+    fn keeps_the_exemption_to_reads_in_this_directory() {
+        for c in [
+            "cd prod && cat .env.local",
+            "ssh host 'cat .env.local'",
+            "docker exec app cat .env.local",
+            "git -C ../prod show HEAD:.env.local",
+        ] {
+            assert!(reads_elsewhere(c), "{c}");
+        }
+        assert!(!reads_elsewhere("cat .env.local"));
     }
 
     /// An exempted file still goes through the redactor, so a live key stays hidden.

@@ -637,7 +637,7 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
 
     for path in crate::guard::secret_source::dev_env_paths() {
         println!(
-            "  {:<15} {path} (printing allowed, live keys still hidden)",
+            "  {:<15} {path} (listed; printable only inside a git work tree)",
             "Dev-only env:".bright_black()
         );
     }

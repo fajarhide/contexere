@@ -9,7 +9,7 @@ akan meraihnya.
 |---|---|
 | `CONTEXERE_PASSTHROUGH=1` | Lewati pipeline sepenuhnya. Keluaran mentah, setiap kali. |
 | `CONTEXERE_SECRET_SOURCES=~/.portal-key:conf/prod.ini` | Sumber kredensial tambahan, dipisah titik dua dan dicocokkan sebagai akhiran path. Mencetaknya ditolak seperti `.env`. |
-| `CONTEXERE_DEV_ENV=/work/app/.env.local:/work/*/.env.development` | File `.env` yang kamu tandai khusus dev, dipisah titik dua; `~/` dan `*` (satu segmen path) boleh. Mencetaknya diizinkan kalau file ada di dalam git work tree, tidak pernah langsung di folder home, dan key live di dalamnya tetap disamarkan. `doctor` menampilkan daftarnya. |
+| `CONTEXERE_DEV_ENV=/work/app/.env.local:/work/*/.env.development` | File `.env` yang kamu tandai khusus dev, dipisah titik dua (titik koma di Windows); `~/` dan `*` (satu segmen path) boleh. Mencetaknya diizinkan kalau file ada di dalam git work tree, tidak pernah langsung di folder home, dan key live di dalamnya tetap disamarkan. Symlink dinilai dari tujuannya, file seukuran batas host 30.000 byte tetap ditolak, begitu juga perintah yang pindah folder atau jalan lewat `ssh` atau `exec`. `doctor` menampilkan daftarnya. |
 
 Ini hal pertama yang harus diraih ketika Anda curiga Contexere mengubah sesuatu yang
 seharusnya tidak ia ubah, dan hal yang perlu disetel ketika Anda butuh byte yang
