@@ -990,12 +990,27 @@ mod tests {
         ];
         // Relative, absolute and `..` forms of a listed file under a work tree.
         assert!(exempt_dev_env(".env.local", &dev, &repo, &home));
-        assert!(exempt_dev_env("~/proj/.env.development", &dev, &repo, &home));
-        assert!(exempt_dev_env("../proj/.env.local", &dev, &repo.join("src"), &home));
+        assert!(exempt_dev_env(
+            "~/proj/.env.development",
+            &dev,
+            &repo,
+            &home
+        ));
+        assert!(exempt_dev_env(
+            "../proj/.env.local",
+            &dev,
+            &repo.join("src"),
+            &home
+        ));
         // Not listed, in the home directory itself, or outside any work tree.
         assert!(!exempt_dev_env(".env", &dev, &repo, &home));
         assert!(!exempt_dev_env("~/.env", &dev, &repo, &home));
-        assert!(!exempt_dev_env(&format!("{}/.env", loose.display()), &dev, &repo, &home));
+        assert!(!exempt_dev_env(
+            &format!("{}/.env", loose.display()),
+            &dev,
+            &repo,
+            &home
+        ));
         // `*` stays inside one path segment.
         assert!(!exempt_dev_env("sub/.env.local", &dev, &repo, &home));
         assert!(!exempt_dev_env(".env.local", &[], &repo, &home));
@@ -1004,8 +1019,12 @@ mod tests {
     /// An exempted file still goes through the redactor, so a live key stays hidden.
     #[test]
     fn hides_a_live_key_printed_from_a_dev_env() {
-        let text = "API_URL=http://localhost:3000\nPAYMENTS=KEY_VALUE\nSTRIPE_SECRET_KEY=KEY_VALUE\n"
-            .replace("KEY_VALUE", &["sk_", "live_", "51HcQe2Lk7Rz9WmXbT4vYpNa"].concat());
+        let text =
+            "API_URL=http://localhost:3000\nPAYMENTS=KEY_VALUE\nSTRIPE_SECRET_KEY=KEY_VALUE\n"
+                .replace(
+                    "KEY_VALUE",
+                    &["sk_", "live_", "51HcQe2Lk7Rz9WmXbT4vYpNa"].concat(),
+                );
         let (out, count) = redact_output(&text).expect("a live key is redacted");
         assert!(!out.contains("51HcQe2Lk7Rz9WmXbT4vYpNa"), "{out}");
         assert!(out.contains("API_URL=http://localhost:3000"), "{out}");
