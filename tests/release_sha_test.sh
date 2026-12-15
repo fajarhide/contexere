@@ -38,7 +38,8 @@ setup() {
 # $1: dir, rest: env assignments. Prints rc.
 run() {
     local d="$1"; shift
-    (cd "$d/omni" && env SUMS_FILE="$d/SHA256SUMS" "$@" bash "$SCRIPT" "v$V" > "$d/out.log" 2>&1)
+    # An exported TAP_ROOT would point the run at a real tap, so drop it.
+    (cd "$d/omni" && env -u TAP_ROOT SUMS_FILE="$d/SHA256SUMS" "$@" bash "$SCRIPT" "v$V" > "$d/out.log" 2>&1)
     echo $?
 }
 
