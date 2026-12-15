@@ -221,7 +221,9 @@ pub fn exempt_dev_env(path: &str, dev: &[String], cwd: &Path, home: &Path) -> bo
         return false;
     };
     // Output at the host's cap keeps the host's own preview, which skips redaction.
-    if std::fs::metadata(&file).is_ok_and(|m| m.len() >= crate::guard::limits::HOST_OUTPUT_CAP as u64) {
+    if std::fs::metadata(&file)
+        .is_ok_and(|m| m.len() >= crate::guard::limits::HOST_OUTPUT_CAP as u64)
+    {
         return false;
     }
     let listed = dev
@@ -241,7 +243,11 @@ fn real(path: &Path) -> PathBuf {
     for base in path.ancestors() {
         if let Ok(found) = std::fs::canonicalize(base) {
             let rest = path.strip_prefix(base).unwrap_or(Path::new(""));
-            return if rest.as_os_str().is_empty() { found } else { found.join(rest) };
+            return if rest.as_os_str().is_empty() {
+                found
+            } else {
+                found.join(rest)
+            };
         }
     }
     path.to_path_buf()
