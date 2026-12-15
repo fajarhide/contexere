@@ -207,6 +207,10 @@ pub(crate) fn write_config(
 struct Plan {
     files: Vec<(std::path::PathBuf, Option<String>, String)>,
     notes: Vec<String>,
+    /// Paths an installer read, so a file it leaves alone still counts as its own.
+    reads: Vec<std::path::PathBuf>,
+    /// Paths that read as empty, so an install gets past a file it cannot parse.
+    blank: Vec<std::path::PathBuf>,
 }
 
 thread_local! {
@@ -228,10 +232,11 @@ fn planned_text(path: &std::path::Path) -> Option<String> {
     PLAN.with(|p| {
         let p = p.borrow();
         let plan = p.as_ref()?;
-        plan.files
-            .iter()
-            .find(|(known, _, _)| *known == path)
-            .map(|(_, _, new)| new.clone())
+        let planned = plan.files.iter().find(|(known, _, _)| *known == path);
+        match planned {
+            Some((_, _, new)) => Some(new.clone()),
+            None => plan.blank.contains(&path).then(String::new),
+        }
     })
 }
 
@@ -240,10 +245,21 @@ pub(crate) mod fs {
     pub use std::fs::*;
 
     pub fn read_to_string(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+        super::plan_read(path.as_ref());
         match super::planned_text(path.as_ref()) {
             Some(text) => Ok(text),
             None => std::fs::read_to_string(path),
         }
+    }
+}
+
+fn plan_read(path: &std::path::Path) {
+    if let Ok(path) = resolve_links(path) {
+        PLAN.with(|p| {
+            if let Some(plan) = p.borrow_mut().as_mut() {
+                plan.reads.push(path);
+            }
+        });
     }
 }
 
@@ -255,6 +271,187 @@ pub(crate) fn plan_end() -> (
 ) {
     let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
     (plan.files, plan.notes)
+}
+
+/// Like `plan_begin`, but each `(path, text)` already reads as that text, so an
+/// install runs over a backup without touching the disk.
+fn plan_begin_over(seeds: Vec<(std::path::PathBuf, String)>) {
+    plan_begin();
+    PLAN.with(|p| {
+        if let Some(plan) = p.borrow_mut().as_mut() {
+            plan.files = seeds
+                .into_iter()
+                .map(|(path, text)| (path, Some(text.clone()), text))
+                .collect();
+        }
+    });
+}
+
+/// What a planned install wrote and read.
+type PlannedInstall = (
+    Vec<(std::path::PathBuf, Option<String>, String)>,
+    Vec<std::path::PathBuf>,
+);
+
+/// Most files one install is retried past.
+const MAX_BLANKED_FILES: usize = 8;
+
+/// Runs `install` as a plan over `seeds` and returns what it recorded. A file the
+/// install cannot parse is read as empty on the next try, so it cannot hide the
+/// host's other files; a panic is caught the same way. Reports are discarded.
+fn planned_install(
+    agent: &dyn AgentIntegration,
+    exe_path: &str,
+    seeds: &[(std::path::PathBuf, String)],
+) -> PlannedInstall {
+    let mut blank = Vec::new();
+    let mut written: Vec<(std::path::PathBuf, Option<String>, String)> = Vec::new();
+    let mut reads: Vec<std::path::PathBuf> = Vec::new();
+    for _ in 0..=MAX_BLANKED_FILES {
+        plan_begin_over(seeds.to_vec());
+        PLAN.with(|p| p.borrow_mut().as_mut().expect("planning").blank = blank.clone());
+        let (outcome, _) = output::capture(|| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.install(exe_path)))
+        });
+        let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
+        for entry in plan.files {
+            written.retain(|(known, _, _)| *known != entry.0);
+            written.push(entry);
+        }
+        let stuck = plan.reads.last().cloned();
+        for path in plan.reads {
+            if !reads.contains(&path) {
+                reads.push(path);
+            }
+        }
+        match (matches!(outcome, Ok(Ok(_))), stuck) {
+            (false, Some(path)) if !blank.contains(&path) => blank.push(path),
+            _ => break,
+        }
+    }
+    (written, reads)
+}
+
+/// Whether a hook or server `command` runs our binary, under either name: a word
+/// of it whose file name is `contexere` or `omni`, with or without `.exe`.
+fn command_runs_us(command: &str) -> bool {
+    command
+        .replace("\\\"", "\"")
+        .split_whitespace()
+        .any(|word| {
+            let word = word.trim_matches(['"', '\'']);
+            let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
+            matches!(name.trim_end_matches(".exe"), "contexere" | "omni")
+        })
+}
+
+/// Whether a `paths` entry loads our OpenClaw plugin, under its current or pre-0.8.6 id.
+fn path_loads_us(path: &serde_json::Value) -> bool {
+    path.as_str().is_some_and(|p| {
+        let name = p
+            .trim_end_matches(['/', '\\'])
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(p);
+        matches!(name, "contexere" | "omni-signal-engine")
+    })
+}
+
+/// Whether a config's `command` fields run our binary, or its plugin `paths` load
+/// our plugin. Read by field, so a server the user named `omni` that runs another
+/// program does not count.
+fn holds_our_command(text: &str) -> bool {
+    fn walk(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Object(map) => map.iter().any(|(key, v)| {
+                (key == "command" && v.as_str().is_some_and(command_runs_us))
+                    || (key == "paths" && v.as_array().is_some_and(|a| a.iter().any(path_loads_us)))
+                    || walk(v)
+            }),
+            serde_json::Value::Array(items) => items.iter().any(walk),
+            _ => false,
+        }
+    }
+    if let Ok(value) = serde_json::from_str(text) {
+        return walk(&value);
+    }
+    // TOML and YAML: a `command = ...` or `command: ...` line.
+    text.lines().any(|line| {
+        let line = line.trim_start().trim_start_matches("- ");
+        line.strip_prefix("command")
+            .map(|rest| rest.trim_start().trim_start_matches([':', '=']))
+            .is_some_and(command_runs_us)
+    })
+}
+
+/// The `<file>.bak` files this host's reset can put back byte for byte. A file
+/// qualifies when installing over its backup changes it and reproduces the file
+/// on disk, so a user edit made after install is never overwritten, and a backup
+/// that already holds our registration (a second `init`) or an old `omni` command
+/// is not put back.
+fn restorable_backups(
+    agent: &dyn AgentIntegration,
+    exe_path: &str,
+) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let (written, read) = planned_install(agent, exe_path, &[]);
+    let mut paths: Vec<_> = written.into_iter().map(|(path, _, _)| path).collect();
+    // An installer that finds its registration already there writes nothing, so
+    // the files it read are candidates too.
+    for path in read {
+        if !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    let mut backups = Vec::new();
+    for path in paths {
+        let mut name = path.clone().into_os_string();
+        name.push(".bak");
+        if let Ok(bytes) = std::fs::read(&name)
+            && let Ok(text) = String::from_utf8(bytes.clone())
+            && !holds_our_command(&text)
+        {
+            backups.push((path, bytes, text));
+        }
+    }
+    if backups.is_empty() {
+        return Vec::new();
+    }
+    let seeds: Vec<_> = backups
+        .iter()
+        .map(|(p, _, t)| (p.clone(), t.clone()))
+        .collect();
+    let (reinstalled, _) = planned_install(agent, exe_path, &seeds);
+    backups
+        .into_iter()
+        .filter(|(path, bytes, _)| {
+            let on_disk = std::fs::read(path).ok();
+            // A backup install leaves unchanged is a file of ours (a plugin), not the user's.
+            reinstalled.iter().any(|(p, _, new)| {
+                p == path && on_disk.as_deref() == Some(new.as_bytes()) && new.as_bytes() != bytes
+            })
+        })
+        .map(|(path, bytes, _)| (path, bytes))
+        .collect()
+}
+
+/// Uninstalls a host, then puts back the user's own bytes for every file whose
+/// backup still qualifies (#1229). Anything that does not qualify keeps what the
+/// uninstaller left.
+pub(crate) fn uninstall_restoring(agent: &dyn AgentIntegration) -> anyhow::Result<()> {
+    let restorable = std::env::current_exe()
+        .map(|exe| restorable_backups(agent, &exe.to_string_lossy()))
+        .unwrap_or_default();
+    let result = agent.uninstall();
+    for (path, bytes) in restorable {
+        let mut backup = path.clone().into_os_string();
+        backup.push(".bak");
+        let _ = path.parent().map(std::fs::create_dir_all);
+        // The backup goes only once its bytes are back, so a failed write loses nothing.
+        if write_config(&path, bytes).is_ok() {
+            let _ = std::fs::remove_file(backup);
+        }
+    }
+    result
 }
 
 /// Records a write when planning; true means "do not write".

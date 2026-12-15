@@ -145,7 +145,7 @@ fn perform_reset(is_all: bool, target_ids: Vec<&str>) -> anyhow::Result<()> {
             "⟳".yellow()
         );
         for agent in all_integrations() {
-            if let Err(e) = agent.uninstall() {
+            if let Err(e) = crate::agents::uninstall_restoring(agent.as_ref()) {
                 println!(
                     "  {} Failed to uninstall {}: {}",
                     "x".red(),
@@ -190,7 +190,7 @@ fn perform_reset(is_all: bool, target_ids: Vec<&str>) -> anyhow::Result<()> {
     let agents = all_integrations();
     for agent in agents {
         if target_ids.contains(&agent.id())
-            && let Err(e) = agent.uninstall()
+            && let Err(e) = crate::agents::uninstall_restoring(agent.as_ref())
         {
             println!(
                 "  {} Failed to uninstall {}: {}",

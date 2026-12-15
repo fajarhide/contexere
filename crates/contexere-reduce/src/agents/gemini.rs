@@ -215,17 +215,21 @@ pub fn install_omni_hooks(val: &mut Value, exe_path: &str) {
         }
     };
 
-    let hooks = obj
-        .entry("hooks")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .unwrap();
+    // `"hooks": null` parses; replace anything that is not an object.
+    let hooks = obj.entry("hooks").or_insert_with(|| json!({}));
+    if !hooks.is_object() {
+        *hooks = json!({});
+    }
+    let hooks = hooks.as_object_mut().unwrap();
 
     if exe_path.is_empty() {
         return;
     }
 
     let ensure_hook = |arr_val: &mut serde_json::Value, matcher: &str, hook_cmd: &str| {
+        if !arr_val.is_array() {
+            *arr_val = json!([]);
+        }
         let arr = arr_val.as_array_mut().unwrap();
         // Binary plus flag, never the whole command, or a reinstall appends a second hook (#454).
         for v in arr.iter_mut() {
