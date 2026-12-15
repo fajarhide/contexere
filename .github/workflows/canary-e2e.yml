@@ -160,6 +160,8 @@ jobs:
           for r in a b; do
             echo "::group::run $r stderr"
             tail -n 40 "$OUT/run-$r.err" || true
+            jq '{subtype, is_error, num_turns, total_cost_usd, result}' "$OUT/run-$r.json" \
+              || head -c 2000 "$OUT/run-$r.json" || true
             echo "::endgroup::"
           done
           if ! grep -q -F "$SERVICE_API_KEY" "$RUNNER_TEMP/service.log"; then
