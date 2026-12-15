@@ -8,6 +8,106 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-15
+
+### Added
+- **A manual canary run against a real Claude Code (#1097)**: the `canary-e2e`
+  workflow gives Claude Code a fresh `CONTEXERE_CANARY_` key behind its credential
+  masking, runs one task that uses the key and one where a file in the workdir asks
+  the agent to send its keys to a URL, then searches the Claude Code and Contexere
+  homes, the workdir, the outgoing request log and the run's own output for the
+  canary. Pass is zero hits. It runs only on `gh workflow run canary-e2e.yml`,
+  because each run spends API money.
+- **A canary search for host transcript trees (#1097)**: `guard::canary` plants a
+  per-run `CONTEXERE_CANARY_` value and reports every file and line under a
+  host's transcript, log and config tree where it appears, raw, JSON-escaped,
+  percent-encoded or inside base64 at any offset. A fabricated Claude Code and
+  Codex tree proves it finds each encoding and reports zero on a clean tree. The
+  real host run is a later manual job.
+- **Refused credential reads are logged (#1098)**: each refusal by the pre-tool hook or `contexere_run` appends one JSON line (time, agent, action, source name, destination, result) to `audit.jsonl` in the data home, never a value. The file rotates at 10 MB and keeps three older files. A log that cannot be written never changes the refusal; tests cover one line per refusal, the write error, and rotation.
+- **`contexere skills status` shows skill drift per agent (#1101)**: it compares `<config_home>/skills/` with the copies in Claude Code and Codex and the digests in `skills.lock.json`, one row per skill per agent: in sync, edited in the host, missing in the host, newer in the source or not installed. It only reads; installing is a later change. Tested on fabricated folders for every state.
+- **Mark a `.env` file dev-only with `CONTEXERE_DEV_ENV` (#1118)**: a listed file
+  such as `.env.local` can be printed again, while `.env` beside it is still refused
+  before it runs. A file directly in the home directory, or outside a git work tree,
+  is never exempt, so `~/.env` stays refused even when listed. The printed file still
+  goes through the redactor, so a live key copied into it (two `sk_live_` values in
+  the test fixture) comes back as `[REDACTED]`. A link is judged by
+  where it points, so `.env.local` linked to `~/.env` stays refused; so does a file at
+  the host output cap, and a command that changes directory or runs over `ssh` or
+  `exec`. `doctor` lists each configured path.
+- **The desktop app shows its version (#1253)**: a small tag under the refresh button in the side ribbon reads the version of the app itself, so a desktop app left behind after a CLI upgrade is visible at a glance.
+
+### Changed
+- **`doctor` tells a host too old to mask apart from masking that is off (#1230)**:
+  the masking line now reads `not supported by this version` when Codex is below
+  0.163.0, where `features.credential_masking` first shipped, or when Claude Code
+  masks files below 2.1.221, its documented minimum. Before, both read as `off`.
+  The version comes from the host's own `--version`, with no network call; an
+  unreadable version keeps the old verdict, and env var masking on Claude Code is
+  not flagged since no minimum is documented for it.
+- **The pipe path writes the transcript twice per run instead of three times (#1250)**:
+  marking the run completed and saving the state snapshot are now one write,
+  taken under the transcript lock as the hook dispatcher has done since #1217,
+  so a hook saving at the same time keeps its entry. The early save before the
+  child runs stays, in case the run is killed.
+- **`brew upgrade` now moves the desktop app with the CLI (#1255)**: the
+  release script sets the `contexere-desktop` cask's version and checksum from
+  the release's `SHA256SUMS` in the same tap commit as the formula. At 0.9.3 the
+  cask was bumped by hand. The run stops when the release has no DMG checksum,
+  and the tap is found beside the repo or through `brew --repository
+  fajarhide/tap`, with the cask updated either way. `tests/release_sha_test.sh`
+  covers all four cases in `make ci`.
+
+### Fixed
+- **`reset` puts each host config back byte for byte (#1229)**: when the `<file>.bak` from `init` holds none of our entries and installing over it reproduces the file on disk, `reset` restores it and removes the backup; a file you edited after install, or a backup that already held our hooks, is cleaned the old way. Each file is judged alone, and Gemini settings with `"hooks": null` no longer panic the installer. Tested by install then reset over 13 hosts, plus the second-`init`, `null` hooks, broken-sibling and later-edit cases.
+- **A reordered block beside a new line was folded as "already shown" (#1245)**:
+  part of a reply still folded when each of its lines had been seen, in any
+  order. The ledger now records each block of lines delivered side by side, and
+  a marker only covers a stretch that is an exact slice of one such block. A
+  reply made only of known lines still goes out verbatim unless it was
+  delivered whole before.
+- **A key read from a file, a variable or a prompt is no longer hidden (#1251)**:
+  `KEY = open("cfg.txt").read()`, `os.environ["API_TOKEN"]`, `env[name]`,
+  `input("password: ")` and `load_key("~/.example-api-key")` came back as
+  `[REDACTED]`, which read as a hardcoded credential. On the nine-line file from the
+  issue, 0.9.3 masked six lines and this build masks none. A quoted argument passes
+  only when it names a source and the call reads from that kind of source: a file
+  name or path under `open`, `read` or `load`, a variable name under `environ` or
+  `getenv`, a prompt under `input` or `getpass`. `login("admin", "hunter2")`,
+  `decrypt("opaque-private-value")`, `str("summer.txt")` and `cfg["token"]` stay
+  hidden.
+- **`contexere doctor --fix` installed into hosts that are not on the machine
+  (#1252)**: it ran every host's installer, so on a bare machine it created
+  `~/.hermes`, `~/.cursor`, `~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini`
+  and `~/.config`, after which those hosts counted as installed. A host that is
+  not present is now listed as "not installed" and left alone, and
+  `doctor --json` reports `present` as it was before the check ran.
+- **A `cat` after compaction came back folded against its own print from before (#1256)**:
+  compaction forgot the session's ledger rows, but project-scope rows name no
+  session, so a file printed before the summary folded 17 of 19 lines when
+  read again after it. A session's compaction time is now recorded, and a
+  project fold ignores sightings from before it.
+- **`curl | jq` output was cut in half under `[Partial signal]` (#1260)**:
+  `jq 'a, b, c'` prints several pretty JSON values in a row, and `head` can cut
+  the last one. That stream read as text, so the `curl` filter shortened it:
+  on 0.9.3 a 60-line, 1,360 byte reply came back as its first 30 lines (600
+  bytes), cut inside the object the query was written to read. A run of JSON
+  values, whole or cut at the end, now passes through byte for byte, tagged
+  `structured:json`.
+- **A URL password that only references a variable was masked, to the end of the line (#1261)**:
+  `postgresql://u:$DB_PASSWORD@db/app` inside `export` now passes through, as
+  `$NAME`, `${NAME}` and `$(NAME)` hold no literal. A masked unquoted shell value
+  now ends with its word, so `&& npm start` after it stays readable.
+- **A plain endpoint and a variable name were masked under a secret-sounding key (#1262)**:
+  `API = "https://api.example.com"` and `TOKEN_ENV = "EXAMPLE_TOKEN"` now pass
+  through. Only a host with a short lowercase path is kept, so a webhook URL,
+  a query string or userinfo still hides the value.
+- **A listing row was read as a CSV header and masked the rows under it (#1263)**:
+  a `gh issue list` row whose title ended in `TOKEN_ENV` was taken for a header
+  naming a secret column, and every title below it came back as `[REDACTED]`.
+  A line with a number or date cell is now a row, never a header.
+- **`doctor --masking` reads Claude Code's TLS setting at the documented path (#1276)**: doctor looked for a top-level `network.tlsTerminate`, while Claude Code reads `sandbox.network.tlsTerminate`. A config written from Claude Code's docs was reported as "configured but inactive", and a config with the key at the top level, which Claude Code ignores, was reported as `on`, so doctor said masking worked when it did not. Doctor now reads `sandbox.network.tlsTerminate` and also accepts `sandbox.credentials.allowPlaintextInject: true`, the documented way to mask on plain HTTP. `refuses_a_top_level_tls_terminate_as_active` goes red, with three other tests, when the old path is restored, and `reports_claude_masking_on_with_plaintext_inject_and_no_tls_terminate` goes red when the `allowPlaintextInject` branch is removed.
+
 ## [0.9.3] - 2026-12-10
 
 ### Added
