@@ -1800,7 +1800,7 @@ mod tests {
         for line in [
             "API = \"https://hooks.example.com/services/T0AB/B0CD/Xyz9Abc\"",
             "API = \"https://api.example.com/v1?key=abc\"",
-            "API = \"https://api.example.com/webhooks/123456789012345678\"",
+            "API = \"https://api.example.com/hooks/a1b2c3d4e5f6a7b8c9d0\"",
             "TOKEN = \"JBSWY3DP_EHPK3PXP\"",
         ] {
             assert!(redact_sensitive_assignments(line).is_some(), "{line}");
