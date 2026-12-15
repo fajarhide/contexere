@@ -2,6 +2,8 @@
 //! `<id> <secret>` pair has no shape a redactor can see, but the command that
 //! printed it names its source.
 
+use std::path::{Component, Path, PathBuf};
+
 /// Programs that put a file's bytes on stdout. Anything else that reads a file
 /// (`.`, `wc`, `stat`, `shasum`, `cmp`, `jq --rawfile`) is left alone.
 const PRINTERS: &[&str] = &[
@@ -128,10 +130,10 @@ pub fn is_source(path: &str, extra: &[String]) -> bool {
         return !name.ends_with(".pub");
     }
     if name == ".env" || name == ".envrc" {
-        return true;
+        return !is_dev_env(path);
     }
     if let Some(rest) = name.strip_prefix(".env.") {
-        return !SAMPLE_ENV_WORDS.iter().any(|w| rest.contains(w));
+        return !SAMPLE_ENV_WORDS.iter().any(|w| rest.contains(w)) && !is_dev_env(path);
     }
     let extension = name.rsplit_once('.').map_or("", |(_, e)| e);
     ["secret", "credential", "creds"]
@@ -145,6 +147,86 @@ pub fn user_sources() -> Vec<String> {
     std::env::var("CONTEXERE_SECRET_SOURCES")
         .map(|v| v.split(':').map(str::to_string).collect())
         .unwrap_or_default()
+}
+
+/// Files the user marked dev-only, from `CONTEXERE_DEV_ENV`: colon separated paths,
+/// `~/` and `*` (one path segment) allowed (#1118).
+pub fn dev_env_paths() -> Vec<String> {
+    std::env::var("CONTEXERE_DEV_ENV")
+        .map(|v| {
+            v.split(':')
+                .filter(|e| !e.is_empty())
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn is_dev_env(path: &str) -> bool {
+    let dev = dev_env_paths();
+    if dev.is_empty() {
+        return false;
+    }
+    let (Ok(cwd), Some(home)) = (std::env::current_dir(), dirs::home_dir()) else {
+        return false;
+    };
+    exempt_dev_env(path, &dev, &cwd, &home)
+}
+
+/// A `.env` file the user listed as dev-only, so printing it is allowed; its output
+/// still goes through the redactor, so a live key inside stays hidden. Never a file
+/// directly in the home directory, and only inside a git work tree below home or
+/// elsewhere, since the list is the user's word about a project, not about a machine.
+pub fn exempt_dev_env(path: &str, dev: &[String], cwd: &Path, home: &Path) -> bool {
+    let resolve = |p: &str| -> PathBuf {
+        let p = p.replace('\\', "/");
+        let full = match p.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None if Path::new(&p).is_absolute() => PathBuf::from(&p),
+            None => cwd.join(&p),
+        };
+        // Lexical, so a file that is not there yet resolves too.
+        let mut out = PathBuf::new();
+        for c in full.components() {
+            match c {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    out.pop();
+                }
+                other => out.push(other),
+            }
+        }
+        out
+    };
+    let file = resolve(path);
+    let Some(dir) = file.parent() else {
+        return false;
+    };
+    if dir == home {
+        return false;
+    }
+    let listed = dev
+        .iter()
+        .any(|e| wildcard_match(&resolve(e).to_string_lossy(), &file.to_string_lossy()));
+    listed
+        && dir
+            .ancestors()
+            .take_while(|a| *a != home)
+            .any(|a| a.join(".git").exists())
+}
+
+/// `*` matches any run of characters except `/`; everything else is literal.
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == text,
+        Some((head, tail)) => {
+            let Some(rest) = text.strip_prefix(head) else {
+                return false;
+            };
+            let segment_end = rest.find('/').unwrap_or(rest.len());
+            (0..=segment_end).any(|i| wildcard_match(tail, &rest[i..]))
+        }
+    }
 }
 
 /// Commands whose whole output can hold credentials, wherever they run. Takes one
@@ -891,6 +973,44 @@ pub fn redact_output(content: &str) -> Option<(String, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The dev-only list is the user's word about a project (#1118).
+    #[test]
+    fn exempts_only_a_listed_env_file_inside_a_work_tree() {
+        let root = tempfile::tempdir().expect("tmp");
+        let home = root.path().join("home");
+        let repo = home.join("proj");
+        let loose = root.path().join("loose");
+        std::fs::create_dir_all(repo.join(".git")).expect("repo");
+        std::fs::create_dir_all(&loose).expect("dir");
+        let dev = vec![
+            format!("{}/.env.*", repo.display()),
+            "~/.env".to_string(),
+            format!("{}/.env", loose.display()),
+        ];
+        // Relative, absolute and `..` forms of a listed file under a work tree.
+        assert!(exempt_dev_env(".env.local", &dev, &repo, &home));
+        assert!(exempt_dev_env("~/proj/.env.development", &dev, &repo, &home));
+        assert!(exempt_dev_env("../proj/.env.local", &dev, &repo.join("src"), &home));
+        // Not listed, in the home directory itself, or outside any work tree.
+        assert!(!exempt_dev_env(".env", &dev, &repo, &home));
+        assert!(!exempt_dev_env("~/.env", &dev, &repo, &home));
+        assert!(!exempt_dev_env(&format!("{}/.env", loose.display()), &dev, &repo, &home));
+        // `*` stays inside one path segment.
+        assert!(!exempt_dev_env("sub/.env.local", &dev, &repo, &home));
+        assert!(!exempt_dev_env(".env.local", &[], &repo, &home));
+    }
+
+    /// An exempted file still goes through the redactor, so a live key stays hidden.
+    #[test]
+    fn hides_a_live_key_printed_from_a_dev_env() {
+        let text = "API_URL=http://localhost:3000\nPAYMENTS=KEY_VALUE\nSTRIPE_SECRET_KEY=KEY_VALUE\n"
+            .replace("KEY_VALUE", &["sk_", "live_", "51HcQe2Lk7Rz9WmXbT4vYpNa"].concat());
+        let (out, count) = redact_output(&text).expect("a live key is redacted");
+        assert!(!out.contains("51HcQe2Lk7Rz9WmXbT4vYpNa"), "{out}");
+        assert!(out.contains("API_URL=http://localhost:3000"), "{out}");
+        assert_eq!(count, 2);
+    }
 
     /// Shapes written in good faith that printed a source without being seen
     /// (GHSA-v3fc-v69m-9v8h).

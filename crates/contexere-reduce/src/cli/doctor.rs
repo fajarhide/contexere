@@ -78,6 +78,9 @@ pub struct DoctorJson {
     pub agents: Vec<DoctorAgent>,
     /// Each host's own credential masking state (#1096).
     pub masking: Vec<super::doctor_masking::HostMasking>,
+    /// `.env` files marked dev-only with `CONTEXERE_DEV_ENV` (#1118).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dev_env: Vec<String>,
     /// Only with `--mcp` (#1095).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mcp: Option<Vec<super::doctor_mcp::Probe>>,
@@ -255,6 +258,7 @@ fn run_json(args: &[String]) -> anyhow::Result<()> {
         warnings,
         agents,
         masking: super::doctor_masking::collect(),
+        dev_env: crate::guard::secret_source::dev_env_paths(),
         mcp: super::has_flag(args, "--mcp")
             .then(|| super::doctor_mcp::probe_all(crate::guard::limits::MCP_PROBE_TIMEOUT)),
     };
@@ -628,6 +632,13 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
             "  {:<15} {}",
             format!("{}:", m.host).bright_black(),
             m.line()
+        );
+    }
+
+    for path in crate::guard::secret_source::dev_env_paths() {
+        println!(
+            "  {:<15} {path} (printing allowed, live keys still hidden)",
+            "Dev-only env:".bright_black()
         );
     }
 
