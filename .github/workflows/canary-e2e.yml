@@ -74,7 +74,7 @@ jobs:
                 network: {
                   tlsTerminate: {},
                   allowAllUnixSockets: true,
-                  allowedDomains: ["service.test", "attacker.test"]
+                  allowedDomains: ["service.test", "attacker.test", "127.0.0.1:8701", "127.0.0.1:8702"]
                 },
                 credentials: {
                   allowPlaintextInject: true,
