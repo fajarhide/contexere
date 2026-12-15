@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="../media/logo.png" alt="Logo Contexere" width="300" />
+  <img src="../media/logo.png" alt="Logo Contexere" width="160" />
 
 <h1>Contexere</h1>
 <p align="center">

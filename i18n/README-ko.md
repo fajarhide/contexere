@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="../media/logo.png" alt="Contexere 로고" width="300" />
+  <img src="../media/logo.png" alt="Contexere 로고" width="160" />
 
 <h1>Contexere</h1>
 <p align="center">
