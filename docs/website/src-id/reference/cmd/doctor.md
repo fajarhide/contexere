@@ -40,7 +40,8 @@ changelog-nya menuduh dirinya sendiri, bukan terkirim diam-diam.
 penyamarannya sendiri (Claude Code, Codex): `on`, `configured but inactive` (disertai
 apa yang kurang), `off`, atau `unknown` bila konfigurasinya tidak bisa diurai. `doctor`
 hanya melaporkannya dan hanya membaca konfigurasi pengguna. Claude Code butuh entri
-`mode: "mask"` di `sandbox.credentials`, `sandbox.enabled`, dan `network.tlsTerminate`;
+`mode: "mask"` di `sandbox.credentials`, `sandbox.enabled`, dan `sandbox.network.tlsTerminate` (atau
+`sandbox.credentials.allowPlaintextInject` untuk HTTP biasa);
 entri mask di `.claude/settings.json` proyek diabaikan host dan ditandai. Codex butuh
 `[features] credential_masking = true` dan `features.network_proxy` aktif. Untuk Codex,
 aksi rahasia proxy dan sandbox tidak diperiksa.

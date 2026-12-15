@@ -4,7 +4,8 @@
 //! Sources, checked 2026-12-05:
 //! - Claude Code, <https://code.claude.com/docs/en/sandboxing> ("Mask credentials"):
 //!   `sandbox.credentials.envVars[]` and `.files[]` entries with `mode: "mask"`,
-//!   which need `sandbox.enabled` and `network.tlsTerminate`, and are honoured only
+//!   which need `sandbox.enabled` and either `sandbox.network.tlsTerminate` or
+//!   `sandbox.credentials.allowPlaintextInject` (plain HTTP), and are honoured only
 //!   from user, managed and `--settings` config, never a project's `.claude/settings*.json`.
 //! - Codex, openai/codex `codex-rs/features/src/lib.rs` and `core/config.schema.json`:
 //!   `[features] credential_masking = true`, which needs `features.network_proxy`
@@ -113,8 +114,14 @@ fn decide_claude_user(user: &Value) -> (Masking, String) {
     if user.pointer("/sandbox/enabled").and_then(Value::as_bool) != Some(true) {
         missing.push("sandbox.enabled is not true");
     }
-    if user.pointer("/network/tlsTerminate").is_none() {
-        missing.push("network.tlsTerminate is missing");
+    let plaintext = user
+        .pointer("/sandbox/credentials/allowPlaintextInject")
+        .and_then(Value::as_bool)
+        == Some(true);
+    if user.pointer("/sandbox/network/tlsTerminate").is_none() && !plaintext {
+        missing.push(
+            "sandbox.network.tlsTerminate is missing (or allowPlaintextInject for plain HTTP)",
+        );
     }
     let plural = if entries == 1 { "entry" } else { "entries" };
     if missing.is_empty() {
@@ -352,8 +359,8 @@ mod tests {
     #[test]
     fn reports_claude_masking_on_with_sandbox_tls_and_mask_entries() {
         let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env(),
-            "files":[{"path":"~/x","mode":"deny"},{"path":"~/y","mode":"mask"}]}},
-            "network":{"tlsTerminate":{}}});
+            "files":[{"path":"~/x","mode":"deny"},{"path":"~/y","mode":"mask"}]},
+            "network":{"tlsTerminate":{}}}});
         assert_eq!(
             decide_claude(&user, false),
             (Masking::On, "2 mask entries".to_string())
@@ -363,7 +370,7 @@ mod tests {
     #[test]
     fn reports_claude_masking_inactive_without_the_sandbox() {
         let user =
-            json!({"sandbox":{"credentials":{"envVars":mask_env()}},"network":{"tlsTerminate":{}}});
+            json!({"sandbox":{"credentials":{"envVars":mask_env()},"network":{"tlsTerminate":{}}}});
         let (m, d) = decide_claude(&user, false);
         assert_eq!(m, Masking::Inactive);
         assert!(
@@ -378,8 +385,25 @@ mod tests {
         let (m, d) = decide_claude(&user, false);
         assert_eq!(m, Masking::Inactive);
         assert!(
-            d.contains("network.tlsTerminate") && !d.contains("sandbox.enabled"),
+            d.contains("sandbox.network.tlsTerminate") && !d.contains("sandbox.enabled"),
             "{d}"
+        );
+    }
+
+    #[test]
+    fn refuses_a_top_level_tls_terminate_as_active() {
+        let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env()}},
+            "network":{"tlsTerminate":{}}});
+        assert_eq!(decide_claude(&user, false).0, Masking::Inactive);
+    }
+
+    #[test]
+    fn reports_claude_masking_on_with_plaintext_inject_and_no_tls_terminate() {
+        let user = json!({"sandbox":{"enabled":true,
+            "credentials":{"envVars":mask_env(),"allowPlaintextInject":true}}});
+        assert_eq!(
+            decide_claude(&user, false),
+            (Masking::On, "1 mask entry".to_string())
         );
     }
 
@@ -396,8 +420,8 @@ mod tests {
 
     #[test]
     fn flags_an_ignored_project_mask_when_user_masking_is_on() {
-        let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env()}},
-            "network":{"tlsTerminate":{}}});
+        let user = json!({"sandbox":{"enabled":true,"credentials":{"envVars":mask_env()},
+            "network":{"tlsTerminate":{}}}});
         let (m, d) = decide_claude(&user, true);
         assert_eq!(m, Masking::On);
         assert!(
@@ -537,7 +561,7 @@ mod tests {
         let settings = write(
             dir.path(),
             "user.json",
-            r#"{"sandbox":{"enabled":true,"credentials":{"files":[{"path":"~/.k","mode":"mask"}]}},"network":{"tlsTerminate":{}}}"#,
+            r#"{"sandbox":{"enabled":true,"credentials":{"files":[{"path":"~/.k","mode":"mask"}]},"network":{"tlsTerminate":{}}}}"#,
         );
         std::fs::create_dir_all(dir.path().join(".claude")).expect("dir");
         write(

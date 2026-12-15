@@ -37,7 +37,8 @@ entries accuses itself rather than shipping quietly.
 setting (Claude Code, Codex): `on`, `configured but inactive` (with what is missing),
 `off`, or `unknown` when the config does not parse. `doctor` only reports it and reads
 user config only. Claude Code needs a `mode: "mask"` entry under `sandbox.credentials`,
-`sandbox.enabled` and `network.tlsTerminate`; mask entries in a project's
+`sandbox.enabled` and `sandbox.network.tlsTerminate` (or
+`sandbox.credentials.allowPlaintextInject` for plain HTTP); mask entries in a project's
 `.claude/settings.json` are ignored by the host and flagged. Codex needs
 `[features] credential_masking = true` and `features.network_proxy` enabled. For Codex,
 proxy secret actions and the sandbox are not checked.
