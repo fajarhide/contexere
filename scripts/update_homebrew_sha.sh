@@ -18,8 +18,11 @@ BASE_URL="https://github.com/fajarhide/contexere/releases/download/v${VERSION}"
 SHA256SUMS_URL="${BASE_URL}/SHA256SUMS"
 TMP_SUMS=$(mktemp)
 
-echo "Fetching SHA256SUMS from ${SHA256SUMS_URL}..."
-if ! curl -fsSL "$SHA256SUMS_URL" -o "$TMP_SUMS" 2>/dev/null; then
+# Test hooks (tests/release_sha_test.sh): SUMS_FILE reads checksums from a local file,
+# TAP_ROOT names the tap checkout, NO_PUSH=1 commits without pushing.
+if [ -n "${SUMS_FILE:-}" ]; then
+    cp "$SUMS_FILE" "$TMP_SUMS"
+elif echo "Fetching SHA256SUMS from ${SHA256SUMS_URL}..." && ! curl -fsSL "$SHA256SUMS_URL" -o "$TMP_SUMS" 2>/dev/null; then
     echo "ERROR: Could not fetch SHA256SUMS from GitHub Release" >&2
     echo "URL: $SHA256SUMS_URL" >&2
     rm -f "$TMP_SUMS"
@@ -97,41 +100,42 @@ echo "  DESKTOP_DMG:   ${SHA_DESKTOP}"
 echo ""
 
 # ─────────────────────────────────────────────────────────
-# Sync with Homebrew Tap
+# Sync with Homebrew Tap: formula and desktop cask in one commit
 # ─────────────────────────────────────────────────────────
-TAP_REPO_PATH="../homebrew-tap/Formula" # Default assumption
-BREW_TAP_PATH=$(brew --repository fajarhide/omni 2>/dev/null || echo "")
+push() { [ "${NO_PUSH:-}" = 1 ] || git push origin main; }
 
-if [ -d "$TAP_REPO_PATH" ]; then
-    echo "🔄 Syncing with Homebrew Tap at $TAP_REPO_PATH..."
-    cp contexere.rb "$TAP_REPO_PATH/contexere.rb"
+if [ -z "${TAP_ROOT:-}" ]; then
+    if [ -d ../homebrew-tap/Formula ]; then
+        TAP_ROOT=../homebrew-tap
+    else
+        TAP_ROOT=$(brew --repository fajarhide/tap 2>/dev/null || echo "")
+    fi
+fi
+
+if [ -n "$TAP_ROOT" ] && [ -d "$TAP_ROOT/Formula" ]; then
+    echo "🔄 Syncing with Homebrew Tap at $TAP_ROOT..."
+    cp contexere.rb "$TAP_ROOT/Formula/contexere.rb"
     # The rename lands in the same commit as the new version, so the tap never serves
     # a renamed formula that points at the old release (#876). Safe to repeat.
     (
-        cd "$TAP_REPO_PATH/.."
+        cd "$TAP_ROOT"
         git rm -q --ignore-unmatch Formula/omni.rb Aliases/contexere
         printf '{\n  "omni": "contexere"\n}\n' > formula_renames.json
         update_cask Casks/contexere-desktop.rb
         git add Formula/contexere.rb formula_renames.json Casks/contexere-desktop.rb
         git diff --cached --quiet || git commit -m "update contexere to v$VERSION"
-        git push origin main
+        push
     )
     echo "✅ Tap updated!"
-elif [ -n "$BREW_TAP_PATH" ] && [ -d "$BREW_TAP_PATH" ]; then
-    echo "🔄 Syncing with Homebrew Tap at $BREW_TAP_PATH..."
-    cp contexere.rb "$BREW_TAP_PATH/contexere.rb"
-    (cd "$BREW_TAP_PATH" && git add contexere.rb && git commit -m "update contexere to v$VERSION" && git push origin main)
-    echo "✅ Tap updated!"
 else
-    echo "⚠️  Tap repository not found at $TAP_REPO_PATH or via brew --repository."
-    echo "Please update manually and push to your tap repository."
+    echo "⚠️  Homebrew tap not found at ../homebrew-tap or via brew --repository fajarhide/tap."
+    echo "Please update Formula/contexere.rb and Casks/contexere-desktop.rb by hand."
 fi
 
 # Final Sync for local contexere.rb
 echo "📦 Committing updated contexere.rb to local repository..."
 git add contexere.rb
 git commit -m "chore: update formula SHA-256 for v$VERSION" || echo "No changes to commit in local repo"
-# Uncomment if you want it to push automatically:
-git push origin main
+push
 
 echo "🎉 Contexere v$VERSION formula update complete!"
