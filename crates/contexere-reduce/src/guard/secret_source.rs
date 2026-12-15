@@ -764,6 +764,17 @@ fn reads_as_a_column(cell: &str) -> bool {
     !name.contains(['=', ';', ':']) && pairs('(', ')') && pairs('[', ']') && pairs('{', '}')
 }
 
+/// A number or a date is a value, and no header names a column `1262` or `2026-12-15`:
+/// a `gh issue list` row whose title ended in `TOKEN_ENV` masked every title under it (#1263).
+/// Only with a sentence beside it: `SELECT 1, password` still prints a `1,password` header
+/// (review of #1264).
+fn reads_as_data(cell: &str) -> bool {
+    let c = cell.trim();
+    c.chars().any(|ch| ch.is_ascii_digit())
+        && c.chars()
+            .all(|ch| ch.is_ascii_digit() || matches!(ch, '-' | '.' | '/'))
+}
+
 /// A CSV or TSV whose header names a secret, with those columns hidden on every
 /// row, and the count hidden. A row of another width is hidden whole, since its
 /// columns cannot be trusted to line up. `None` when there is nothing to hide, or
@@ -803,6 +814,10 @@ pub fn mask_named_columns(content: &str) -> Option<(String, usize)> {
         || cells.len() < 2
         || list_item
         || !cells.iter().all(|c| reads_as_a_column(c))
+        || (cells.iter().any(|c| reads_as_data(c))
+            && hidden.iter().all(|&i| {
+                cells[i].split_whitespace().count() >= crate::guard::limits::MIN_PROSE_WORDS
+            }))
     {
         return None;
     }
@@ -980,6 +995,21 @@ mod tests {
         for value in ["one", "two", "three", "four", "five"] {
             assert!(!out.contains(value), "{out}");
         }
+    }
+
+    /// A listing row is not a header, whatever its last cell says (#1263).
+    #[test]
+    fn a_row_with_a_number_or_date_cell_is_not_a_header() {
+        for output in [
+            "1262\t2026-12-15\t\tan env var name under TOKEN_ENV\n1261\t2026-12-15\tbug\tplain title\n",
+            "42,rotate the api key now\n43,second title\n",
+            "1.2,the password reset flow\n1.3,next\n",
+        ] {
+            assert!(mask_named_columns(output).is_none(), "{output}");
+        }
+        // A constant selected beside a real column is still a header.
+        let (out, _) = mask_named_columns("1,password\n1,opaque-one\n").expect("hidden");
+        assert!(!out.contains("opaque"), "{out}");
     }
 
     #[test]
