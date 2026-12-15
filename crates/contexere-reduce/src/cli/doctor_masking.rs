@@ -169,7 +169,11 @@ fn dotted((a, b, c): (u64, u64, u64)) -> String {
 
 /// Masked files need 2.1.221; an older Claude Code with only env var entries keeps
 /// its verdict, since no minimum is documented for those.
-pub fn limit_claude(decided: (Masking, String), files_masked: usize, version: Option<&str>) -> (Masking, String) {
+pub fn limit_claude(
+    decided: (Masking, String),
+    files_masked: usize,
+    version: Option<&str>,
+) -> (Masking, String) {
     match older_than(version, CLAUDE_FILE_MASK_MIN) {
         Some(found) if files_masked > 0 => (
             Masking::NotSupported,
@@ -441,7 +445,10 @@ mod tests {
     #[test]
     fn reports_codex_masking_off_for_a_missing_file() {
         let dir = tempfile::tempdir().expect("tempdir");
-        assert_eq!(codex_at(&dir.path().join("config.toml"), None).0, Masking::Off);
+        assert_eq!(
+            codex_at(&dir.path().join("config.toml"), None).0,
+            Masking::Off
+        );
     }
 
     #[test]
@@ -457,7 +464,10 @@ mod tests {
         let (m, d) = limit_claude(on.clone(), 1, Some("2.1.220 (Claude Code)"));
         assert_eq!(m, Masking::NotSupported);
         assert_eq!(d, "masked files need Claude Code 2.1.221, found 2.1.220");
-        assert_eq!(limit_claude(on.clone(), 1, Some("2.1.221 (Claude Code)")), on);
+        assert_eq!(
+            limit_claude(on.clone(), 1, Some("2.1.221 (Claude Code)")),
+            on
+        );
         // Env var masking has no documented minimum, and an unreadable version is no evidence.
         assert_eq!(limit_claude(on.clone(), 0, Some("2.0.1 (Claude Code)")), on);
         assert_eq!(limit_claude(on.clone(), 1, None), on);
@@ -469,11 +479,19 @@ mod tests {
         let off = (Masking::Off, String::new());
         let (m, d) = limit_codex(off.clone(), Some("codex-cli 0.162.0"));
         assert_eq!(m, Masking::NotSupported);
-        assert_eq!(d, "credential_masking arrived in Codex 0.163.0, found 0.162.0");
+        assert_eq!(
+            d,
+            "credential_masking arrived in Codex 0.163.0, found 0.162.0"
+        );
         assert_eq!(limit_codex(off.clone(), Some("codex-cli 0.163.0")), off);
         assert_eq!(limit_codex(off.clone(), None), off);
         assert_eq!(
-            HostMasking { host: "Codex CLI", masking: m, detail: d }.line(),
+            HostMasking {
+                host: "Codex CLI",
+                masking: m,
+                detail: d
+            }
+            .line(),
             "not supported by this version (credential_masking arrived in Codex 0.163.0, found 0.162.0)"
         );
     }
