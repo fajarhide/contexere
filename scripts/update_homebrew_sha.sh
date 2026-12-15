@@ -41,8 +41,28 @@ SHA_AARCH64_MACOS=$(fetch_sha "aarch64-apple-darwin")
 SHA_X86_MACOS=$(fetch_sha "x86_64-apple-darwin")
 SHA_AARCH64_LINUX=$(fetch_sha "aarch64-unknown-linux-musl")
 SHA_X86_LINUX=$(fetch_sha "x86_64-unknown-linux-musl")
+# The desktop cask moves with the formula, or brew upgrade leaves the app on the old
+# release (#1255).
+DMG="contexere-desktop-v${VERSION}-aarch64-apple-darwin.dmg"
+SHA_DESKTOP=$(awk -v f="$DMG" '$2 == f || $2 == "*" f { print $1 }' "$TMP_SUMS")
+if [ -z "$SHA_DESKTOP" ]; then
+    echo "ERROR: Could not find SHA for ${DMG} in SHA256SUMS" >&2
+    exit 1
+fi
 
 rm -f "$TMP_SUMS"
+
+# Sets the cask's version and sha256 in place; fails if either line is missing.
+update_cask() {
+    local cask="$1"
+    grep -q '^  version "' "$cask" && grep -q '^  sha256 "' "$cask" || {
+        echo "ERROR: ${cask} has no version or sha256 line" >&2
+        return 1
+    }
+    sed -i.bak -e "s/^  version \".*\"/  version \"${VERSION}\"/" \
+        -e "s/^  sha256 \".*\"/  sha256 \"${SHA_DESKTOP}\"/" "$cask"
+    rm -f "$cask.bak"
+}
 
 echo "Updating contexere.rb..."
 
@@ -73,6 +93,7 @@ echo "  AARCH64_MACOS: ${SHA_AARCH64_MACOS}"
 echo "  X86_64_MACOS:  ${SHA_X86_MACOS}"
 echo "  AARCH64_LINUX: ${SHA_AARCH64_LINUX}"
 echo "  X86_64_LINUX:  ${SHA_X86_LINUX}"
+echo "  DESKTOP_DMG:   ${SHA_DESKTOP}"
 echo ""
 
 # ─────────────────────────────────────────────────────────
@@ -90,7 +111,8 @@ if [ -d "$TAP_REPO_PATH" ]; then
         cd "$TAP_REPO_PATH/.."
         git rm -q --ignore-unmatch Formula/omni.rb Aliases/contexere
         printf '{\n  "omni": "contexere"\n}\n' > formula_renames.json
-        git add Formula/contexere.rb formula_renames.json
+        update_cask Casks/contexere-desktop.rb
+        git add Formula/contexere.rb formula_renames.json Casks/contexere-desktop.rb
         git diff --cached --quiet || git commit -m "update contexere to v$VERSION"
         git push origin main
     )
