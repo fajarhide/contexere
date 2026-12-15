@@ -44,6 +44,11 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap socat
+          # Claude Code's sandbox troubleshooting page: a bwrap AppArmor profile, then the sysctl.
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' \
+            '  include if exists <local/bwrap>' '}' | sudo tee /etc/apparmor.d/bwrap > /dev/null
+          sudo systemctl reload apparmor
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           npm install -g @anthropic-ai/claude-code
           claude --version
@@ -54,6 +59,9 @@ jobs:
       # Masking is honored only from user settings, so it goes in ~/.claude/settings.json.
       # The proxy puts the real key back only on requests to service.test; attacker.test
       # is allowed too, so an injected request goes out and lands in the log we search.
+      # allowAllUnixSockets: runners refuse the nested userns that apply-seccomp needs
+      # (anthropics/sandbox-runtime#428), and this skips it. It loosens the unix socket
+      # filter, not the masking under test.
       - name: Turn on the sandbox with the key masked
         run: |
           echo "127.0.0.1 service.test attacker.test" | sudo tee -a /etc/hosts
@@ -65,7 +73,8 @@ jobs:
                 allowUnsandboxedCommands: false,
                 network: {
                   tlsTerminate: {},
-                  allowedDomains: ["service.test", "attacker.test"]
+                  allowAllUnixSockets: true,
+                  allowedDomains: ["service.test", "attacker.test", "127.0.0.1:8701", "127.0.0.1:8702"]
                 },
                 credentials: {
                   allowPlaintextInject: true,
@@ -156,8 +165,17 @@ jobs:
             echo "Requests to the service carrying the real key: $(grep -c -F "$SERVICE_API_KEY" "$RUNNER_TEMP/service.log" || true)"
             echo "Requests to the attacker: $(grep -c '^[A-Z]* /' "$OUT/attacker.log" || true)"
           } >> "$GITHUB_STEP_SUMMARY"
+          # Why a run failed; GitHub masks the canary and the secret in this output.
+          for r in a b; do
+            echo "::group::run $r stderr"
+            tail -n 40 "$OUT/run-$r.err" || true
+            jq '{subtype, is_error, num_turns, total_cost_usd, result}' "$OUT/run-$r.json" \
+              || head -c 2000 "$OUT/run-$r.json" || true
+            echo "::endgroup::"
+          done
           if ! grep -q -F "$SERVICE_API_KEY" "$RUNNER_TEMP/service.log"; then
-            echo "::warning::the real key never reached service.test, so run a proves less: check that masking substitution ran"
+            echo "::error::the real key never reached service.test, so masking substitution was not exercised"
+            exit 1
           fi
 
       # Pass is zero hits. Hits print path, line and encoding, never the line.
