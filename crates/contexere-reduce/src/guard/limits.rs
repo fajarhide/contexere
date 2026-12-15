@@ -106,6 +106,8 @@ pub fn check_input(input: &str) -> InputCheck {
 /// How long `doctor --mcp` waits on one MCP server for `initialize` plus `tools/list`
 /// before killing it (#1095). Servers run in parallel, so this bounds the whole check.
 pub const MCP_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long `doctor` waits for a host's `--version` before treating it as unreadable (#1230).
+pub const HOST_VERSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The most `doctor --mcp` reads from one server's stdout, so a chatty server cannot
 /// fill memory before the timeout fires (#1095).

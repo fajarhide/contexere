@@ -20,7 +20,11 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::path::Path;
+use std::io::Read;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::guard::limits::HOST_VERSION_TIMEOUT;
 
 const CLAUDE_FILE_MASK_MIN: (u64, u64, u64) = (2, 1, 221);
 const CODEX_MASKING_MIN: (u64, u64, u64) = (0, 163, 0);
@@ -80,7 +84,12 @@ fn mask_entries_in(config: &Value, keys: &[&str]) -> usize {
 /// Claude Code, from the user settings. `project_has_mask` says the current
 /// project's own settings carry mask entries, which the host ignores.
 pub fn decide_claude(user: &Value, project_has_mask: bool) -> (Masking, String) {
-    let (masking, mut detail) = decide_claude_user(user);
+    with_project_note(decide_claude_user(user), project_has_mask)
+}
+
+/// Upgrading does not make a project's mask entries count, so this note survives
+/// every verdict, the version one included (#1270 review).
+fn with_project_note((masking, mut detail): (Masking, String), project_has_mask: bool) -> (Masking, String) {
     if project_has_mask {
         if !detail.is_empty() {
             detail.push_str(", ");
@@ -204,15 +213,35 @@ pub fn limit_codex(decided: (Masking, String), version: Option<&str>) -> (Maskin
 
 /// The host's own `--version` output, or `None` when it cannot be run.
 fn installed_version(bin: &str) -> Option<String> {
-    let out = Command::new(bin)
-        .arg("--version")
+    let mut cmd = Command::new(bin);
+    cmd.arg("--version");
+    stdout_within(&mut cmd, HOST_VERSION_TIMEOUT)
+}
+
+/// A host that hangs must not hold up `doctor`: past the deadline the child is killed
+/// and the answer is `None`, as if the version could not be read.
+fn stdout_within(cmd: &mut Command, timeout: Duration) -> Option<String> {
+    let mut child = cmd
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait().ok()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    status.success().then_some(out)
 }
 
 /// `None` when the file is absent (host on defaults); `Some(Err)` when it does not parse.
@@ -241,10 +270,9 @@ fn claude_at(settings: &Path, project_dir: &Path, version: Option<&str>) -> (Mas
     });
     match parse(settings) {
         None => decide_claude(&Value::Null, project_has_mask),
-        Some(Ok(v)) => limit_claude(
-            decide_claude(&v, project_has_mask),
-            mask_entries_in(&v, &["files"]),
-            version,
+        Some(Ok(v)) => with_project_note(
+            limit_claude(decide_claude_user(&v), mask_entries_in(&v, &["files"]), version),
+            project_has_mask,
         ),
         Some(Err(())) => (
             Masking::Unknown,
@@ -494,5 +522,38 @@ mod tests {
             .line(),
             "not supported by this version (credential_masking arrived in Codex 0.163.0, found 0.162.0)"
         );
+    }
+
+    #[test]
+    fn keeps_the_project_note_beside_the_version_verdict() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let settings = write(
+            dir.path(),
+            "user.json",
+            r#"{"sandbox":{"enabled":true,"credentials":{"files":[{"path":"~/.k","mode":"mask"}]}},"network":{"tlsTerminate":{}}}"#,
+        );
+        std::fs::create_dir_all(dir.path().join(".claude")).expect("dir");
+        write(
+            &dir.path().join(".claude"),
+            "settings.json",
+            r#"{"sandbox":{"credentials":{"envVars":[{"name":"X","mode":"mask"}]}}}"#,
+        );
+        let (m, d) = claude_at(&settings, dir.path(), Some("2.1.0 (Claude Code)"));
+        assert_eq!(m, Masking::NotSupported);
+        assert!(d.contains("found 2.1.0"), "{d}");
+        assert!(d.contains("are ignored"), "{d}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gives_up_on_a_host_that_hangs() {
+        let started = Instant::now();
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "sleep 5"]);
+        assert_eq!(stdout_within(&mut cmd, Duration::from_millis(100)), None);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo 2.1.221"]);
+        assert_eq!(stdout_within(&mut cmd, Duration::from_secs(5)).as_deref(), Some("2.1.221\n"));
     }
 }
