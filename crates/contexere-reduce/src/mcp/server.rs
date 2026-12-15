@@ -59,6 +59,11 @@ fn run_with_timeout(
             &crate::guard::secret_source::user_sources(),
         )
     {
+        crate::guard::audit::log_refusal(
+            &crate::agents::multiagent::detect_agent_id(),
+            "mcp_run",
+            &source,
+        );
         return crate::guard::secret_source::denial(&source);
     }
 

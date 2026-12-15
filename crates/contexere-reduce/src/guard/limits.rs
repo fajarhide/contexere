@@ -14,6 +14,11 @@ pub const MIN_PROSE_WORDS: usize = 4;
 /// A URL password of only `x` or `*` this long is a stand-in, not a value (#1210).
 pub const MIN_PLACEHOLDER_RUN: usize = 3;
 
+/// The audit log rotates at this size (#1098).
+pub const AUDIT_MAX_BYTES: u64 = 10 * 1024 * 1024;
+/// Rotated audit files kept beside the live one: `audit.jsonl.1` to `.3` (#1098).
+pub const AUDIT_KEEP: u32 = 3;
+
 /// A URL path segment longer than this may be a webhook's secret, so the URL stays hidden (#1262).
 pub const MAX_ENDPOINT_SEGMENT: usize = 12;
 /// Longest quoted file name taken as where a key is read from, not the key (#1251).

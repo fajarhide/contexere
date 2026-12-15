@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod canary;
 pub mod config;
 pub mod env;
