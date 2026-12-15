@@ -170,9 +170,14 @@ thread_local! {
 /// A command that changes directory or runs on another machine or container, so a
 /// relative name in it may not be the listed file (#1118 review).
 fn reads_elsewhere(command: &str) -> bool {
-    command.split_whitespace().map(trimmed).any(|w| {
+    let words: Vec<&str> = command.split_whitespace().map(trimmed).collect();
+    words.iter().enumerate().any(|(i, w)| {
+        // `-C` and `-w` only move the directory for these tools; for grep they are search flags.
+        let owner = |tools: &[&str]| words[..i].iter().any(|b| tools.contains(&program(b)));
         matches!(program(w), "cd" | "pushd" | "ssh" | "exec")
-            || matches!(w, "-C" | "--chdir" | "--workdir" | "-w")
+            || matches!(*w, "--chdir" | "--workdir")
+            || (*w == "-C" && owner(&["git", "make", "tar", "env", "ninja"]))
+            || (*w == "-w" && owner(&["docker", "podman"]))
     })
 }
 
@@ -1095,6 +1100,9 @@ mod tests {
             assert!(reads_elsewhere(c), "{c}");
         }
         assert!(!reads_elsewhere("cat .env.local"));
+        assert!(!reads_elsewhere("grep -w TOKEN .env.local"));
+        assert!(!reads_elsewhere("grep -C 2 TOKEN .env.local"));
+        assert!(reads_elsewhere("make -C prod show-.env.local"));
     }
 
     /// An exempted file still goes through the redactor, so a live key stays hidden.
