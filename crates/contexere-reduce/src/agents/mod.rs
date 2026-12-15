@@ -332,10 +332,48 @@ fn planned_install(
     (written, reads)
 }
 
+/// Whether a hook or server `command` runs our binary, under either name: a word
+/// of it whose file name is `contexere` or `omni`, with or without `.exe`.
+fn command_runs_us(command: &str) -> bool {
+    command
+        .replace("\\\"", "\"")
+        .split_whitespace()
+        .any(|word| {
+            let word = word.trim_matches(['"', '\'']);
+            let name = word.rsplit(['/', '\\']).next().unwrap_or(word);
+            matches!(name.trim_end_matches(".exe"), "contexere" | "omni")
+        })
+}
+
+/// Whether a config's `command` fields run our binary. Read by field, so a server
+/// the user named `omni` that runs another program does not count.
+fn holds_our_command(text: &str) -> bool {
+    fn walk(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Object(map) => map.iter().any(|(key, v)| {
+                (key == "command" && v.as_str().is_some_and(command_runs_us)) || walk(v)
+            }),
+            serde_json::Value::Array(items) => items.iter().any(walk),
+            _ => false,
+        }
+    }
+    if let Ok(value) = serde_json::from_str(text) {
+        return walk(&value);
+    }
+    // TOML and YAML: a `command = ...` or `command: ...` line.
+    text.lines().any(|line| {
+        let line = line.trim_start().trim_start_matches("- ");
+        line.strip_prefix("command")
+            .map(|rest| rest.trim_start().trim_start_matches([':', '=']))
+            .is_some_and(command_runs_us)
+    })
+}
+
 /// The `<file>.bak` files this host's reset can put back byte for byte. A file
 /// qualifies when installing over its backup changes it and reproduces the file
 /// on disk, so a user edit made after install is never overwritten, and a backup
-/// that already holds our registration (a second `init`) is not put back.
+/// that already holds our registration (a second `init`) or an old `omni` command
+/// is not put back.
 fn restorable_backups(
     agent: &dyn AgentIntegration,
     exe_path: &str,
@@ -355,6 +393,7 @@ fn restorable_backups(
         name.push(".bak");
         if let Ok(bytes) = std::fs::read(&name)
             && let Ok(text) = String::from_utf8(bytes.clone())
+            && !holds_our_command(&text)
         {
             backups.push((path, bytes, text));
         }

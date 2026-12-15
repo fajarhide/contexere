@@ -253,3 +253,34 @@ fn prints_no_install_report_while_resetting() {
         "{text}"
     );
 }
+
+/// Since 0.9.0 there is no `omni` binary, so a backup whose hook or server runs it
+/// would restore a command that is gone. Reset cleans instead.
+#[test]
+fn skips_a_backup_holding_an_old_omni_hook() {
+    let cases = [
+        (
+            "--gemini",
+            ".gemini/settings.json",
+            "{\"hooks\":{\"BeforeTool\":[{\"matcher\":\"run_shell_command\",\"hooks\":[{\"type\":\"command\",\"command\":\"/opt/homebrew/bin/omni --pre-hook\"}]}]}}",
+        ),
+        (
+            "--codex",
+            ".codex/config.toml",
+            "[mcp_servers.omni]\ncommand = \"/opt/homebrew/bin/omni\"\nargs = [\"--mcp\"]\n",
+        ),
+    ];
+    for (flag, file, theirs) in cases {
+        let home = tempfile::tempdir().expect("tempdir");
+        let path = home.path().join(file);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&path, theirs).expect("seed");
+        run(home.path(), &["init", flag]);
+        run(home.path(), &["reset", flag]);
+        let after = std::fs::read_to_string(&path).expect("read");
+        assert!(
+            !after.contains("omni"),
+            "{flag}: restored an old omni command: {after}"
+        );
+    }
+}
