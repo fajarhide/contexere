@@ -11,10 +11,23 @@
 //!   (a boolean, or a table with `enabled = true`) and is not read from project config.
 //!
 //! A file that does not parse reports `unknown`, never `off`.
+//!
+//! Minimum versions (#1230): Claude Code documents 2.1.221 for masking files and no
+//! minimum for env vars; Codex's flag first shipped in rust-v0.163.0 (openai/codex
+//! #52302 is an ancestor of that tag and not of 0.162.0). The version comes from the
+//! host's own `--version`, which is local; an unreadable one changes nothing.
 
 use serde::Serialize;
 use serde_json::Value;
+use std::io::Read;
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::guard::limits::HOST_VERSION_TIMEOUT;
+
+const CLAUDE_FILE_MASK_MIN: (u64, u64, u64) = (2, 1, 221);
+const CODEX_MASKING_MIN: (u64, u64, u64) = (0, 163, 0);
 
 #[derive(Serialize, Debug, PartialEq, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
@@ -24,6 +37,8 @@ pub enum Masking {
     Inactive,
     Off,
     Unknown,
+    /// The installed host is older than the first version with the setting.
+    NotSupported,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -40,6 +55,7 @@ impl HostMasking {
             Masking::Inactive => "configured but inactive",
             Masking::Off => "off",
             Masking::Unknown => "unknown",
+            Masking::NotSupported => "not supported by this version",
         };
         if self.detail.is_empty() {
             label.to_string()
@@ -50,8 +66,11 @@ impl HostMasking {
 }
 
 fn mask_entries(config: &Value) -> usize {
-    ["envVars", "files"]
-        .iter()
+    mask_entries_in(config, &["envVars", "files"])
+}
+
+fn mask_entries_in(config: &Value, keys: &[&str]) -> usize {
+    keys.iter()
         .filter_map(|k| {
             config
                 .pointer(&format!("/sandbox/credentials/{k}"))?
@@ -65,7 +84,15 @@ fn mask_entries(config: &Value) -> usize {
 /// Claude Code, from the user settings. `project_has_mask` says the current
 /// project's own settings carry mask entries, which the host ignores.
 pub fn decide_claude(user: &Value, project_has_mask: bool) -> (Masking, String) {
-    let (masking, mut detail) = decide_claude_user(user);
+    with_project_note(decide_claude_user(user), project_has_mask)
+}
+
+/// Upgrading does not make a project's mask entries count, so this note survives
+/// every verdict, the version one included (#1270 review).
+fn with_project_note(
+    (masking, mut detail): (Masking, String),
+    project_has_mask: bool,
+) -> (Masking, String) {
     if project_has_mask {
         if !detail.is_empty() {
             detail.push_str(", ");
@@ -128,6 +155,98 @@ pub fn decide_codex(config: &Value) -> (Masking, String) {
     }
 }
 
+/// The first `x.y.z` in a `--version` line: `2.1.221 (Claude Code)`, `codex-cli 0.163.0`.
+fn semver(text: &str) -> Option<(u64, u64, u64)> {
+    text.split_whitespace().find_map(|w| {
+        let mut p = w.trim_start_matches('v').split('.');
+        let major = p.next()?.parse().ok()?;
+        let minor = p.next()?.parse().ok()?;
+        let patch = p
+            .next()?
+            .split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()?;
+        Some((major, minor, patch))
+    })
+}
+
+fn older_than(version: Option<&str>, min: (u64, u64, u64)) -> Option<(u64, u64, u64)> {
+    version.and_then(semver).filter(|v| *v < min)
+}
+
+fn dotted((a, b, c): (u64, u64, u64)) -> String {
+    format!("{a}.{b}.{c}")
+}
+
+/// Masked files need 2.1.221; an older Claude Code with only env var entries keeps
+/// its verdict, since no minimum is documented for those.
+pub fn limit_claude(
+    decided: (Masking, String),
+    files_masked: usize,
+    version: Option<&str>,
+) -> (Masking, String) {
+    match older_than(version, CLAUDE_FILE_MASK_MIN) {
+        Some(found) if files_masked > 0 => (
+            Masking::NotSupported,
+            format!(
+                "masked files need Claude Code {}, found {}",
+                dotted(CLAUDE_FILE_MASK_MIN),
+                dotted(found)
+            ),
+        ),
+        _ => decided,
+    }
+}
+
+/// Codex below 0.163.0 has no `credential_masking` flag, so off means cannot.
+pub fn limit_codex(decided: (Masking, String), version: Option<&str>) -> (Masking, String) {
+    match older_than(version, CODEX_MASKING_MIN) {
+        Some(found) => (
+            Masking::NotSupported,
+            format!(
+                "credential_masking arrived in Codex {}, found {}",
+                dotted(CODEX_MASKING_MIN),
+                dotted(found)
+            ),
+        ),
+        None => decided,
+    }
+}
+
+/// The host's own `--version` output, or `None` when it cannot be run.
+fn installed_version(bin: &str) -> Option<String> {
+    let mut cmd = Command::new(bin);
+    cmd.arg("--version");
+    stdout_within(&mut cmd, HOST_VERSION_TIMEOUT)
+}
+
+/// A host that hangs must not hold up `doctor`: past the deadline the child is killed
+/// and the answer is `None`, as if the version could not be read.
+fn stdout_within(cmd: &mut Command, timeout: Duration) -> Option<String> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        if let Some(status) = child.try_wait().ok()? {
+            break status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let mut out = String::new();
+    child.stdout.take()?.read_to_string(&mut out).ok()?;
+    status.success().then_some(out)
+}
+
 /// `None` when the file is absent (host on defaults); `Some(Err)` when it does not parse.
 fn parse(path: &Path) -> Option<Result<Value, ()>> {
     let text = match std::fs::read_to_string(path) {
@@ -148,13 +267,20 @@ fn parse(path: &Path) -> Option<Result<Value, ()>> {
     Some(parsed.ok_or(()))
 }
 
-fn claude_at(settings: &Path, project_dir: &Path) -> (Masking, String) {
+fn claude_at(settings: &Path, project_dir: &Path, version: Option<&str>) -> (Masking, String) {
     let project_has_mask = ["settings.json", "settings.local.json"].iter().any(|f| {
         matches!(parse(&project_dir.join(".claude").join(f)), Some(Ok(v)) if mask_entries(&v) > 0)
     });
     match parse(settings) {
         None => decide_claude(&Value::Null, project_has_mask),
-        Some(Ok(v)) => decide_claude(&v, project_has_mask),
+        Some(Ok(v)) => with_project_note(
+            limit_claude(
+                decide_claude_user(&v),
+                mask_entries_in(&v, &["files"]),
+                version,
+            ),
+            project_has_mask,
+        ),
         Some(Err(())) => (
             Masking::Unknown,
             "settings could not be read or parsed".to_string(),
@@ -162,10 +288,10 @@ fn claude_at(settings: &Path, project_dir: &Path) -> (Masking, String) {
     }
 }
 
-fn codex_at(config: &Path) -> (Masking, String) {
+fn codex_at(config: &Path, version: Option<&str>) -> (Masking, String) {
     match parse(config) {
-        None => decide_codex(&Value::Null),
-        Some(Ok(v)) => decide_codex(&v),
+        None => limit_codex(decide_codex(&Value::Null), version),
+        Some(Ok(v)) => limit_codex(decide_codex(&v), version),
         Some(Err(())) => (
             Masking::Unknown,
             "config could not be read or parsed".to_string(),
@@ -179,7 +305,11 @@ pub fn collect() -> Vec<HostMasking> {
     let mut out = Vec::new();
     if crate::agents::ClaudeIntegration.present() {
         let cwd = std::env::current_dir().unwrap_or_default();
-        let (masking, detail) = claude_at(&crate::agents::claude::get_settings_path(), &cwd);
+        let (masking, detail) = claude_at(
+            &crate::agents::claude::get_settings_path(),
+            &cwd,
+            installed_version("claude").as_deref(),
+        );
         out.push(HostMasking {
             host: "Claude Code",
             masking,
@@ -190,7 +320,7 @@ pub fn collect() -> Vec<HostMasking> {
     if codex.present()
         && let Some((path, _)) = codex.mcp_config()
     {
-        let (masking, detail) = codex_at(&path);
+        let (masking, detail) = codex_at(&path, installed_version("codex").as_deref());
         out.push(HostMasking {
             host: "Codex CLI",
             masking,
@@ -286,7 +416,7 @@ mod tests {
             "settings.json",
             r#"{"sandbox":{"enabled":true,"credentials":{"envVars":[{"name":"A","mode":"mask"}]}}}"#,
         );
-        let (m, d) = claude_at(&dir.path().join("absent.json"), dir.path());
+        let (m, d) = claude_at(&dir.path().join("absent.json"), dir.path(), None);
         assert_eq!(m, Masking::Off);
         assert!(d.contains("ignored"), "{d}");
     }
@@ -295,7 +425,7 @@ mod tests {
     fn reports_claude_masking_unknown_for_unparseable_settings() {
         let dir = tempfile::tempdir().expect("tempdir");
         let f = write(dir.path(), "settings.json", "{ nope");
-        assert_eq!(claude_at(&f, dir.path()).0, Masking::Unknown);
+        assert_eq!(claude_at(&f, dir.path(), None).0, Masking::Unknown);
     }
 
     #[test]
@@ -304,7 +434,7 @@ mod tests {
         // A directory where the file should be: readable as a path, not as text.
         let f = dir.path().join("settings.json");
         std::fs::create_dir(&f).expect("dir");
-        assert_eq!(claude_at(&f, dir.path()).0, Masking::Unknown);
+        assert_eq!(claude_at(&f, dir.path(), None).0, Masking::Unknown);
     }
 
     #[test]
@@ -350,13 +480,90 @@ mod tests {
     #[test]
     fn reports_codex_masking_off_for_a_missing_file() {
         let dir = tempfile::tempdir().expect("tempdir");
-        assert_eq!(codex_at(&dir.path().join("config.toml")).0, Masking::Off);
+        assert_eq!(
+            codex_at(&dir.path().join("config.toml"), None).0,
+            Masking::Off
+        );
     }
 
     #[test]
     fn reports_codex_masking_unknown_for_a_broken_file() {
         let dir = tempfile::tempdir().expect("tempdir");
         let bad = write(dir.path(), "config.toml", "[features\n");
-        assert_eq!(codex_at(&bad).0, Masking::Unknown);
+        assert_eq!(codex_at(&bad, None).0, Masking::Unknown);
+    }
+
+    #[test]
+    fn reports_claude_file_masking_not_supported_below_2_1_221() {
+        let on = (Masking::On, "1 mask entry".to_string());
+        let (m, d) = limit_claude(on.clone(), 1, Some("2.1.220 (Claude Code)"));
+        assert_eq!(m, Masking::NotSupported);
+        assert_eq!(d, "masked files need Claude Code 2.1.221, found 2.1.220");
+        assert_eq!(
+            limit_claude(on.clone(), 1, Some("2.1.221 (Claude Code)")),
+            on
+        );
+        // Env var masking has no documented minimum, and an unreadable version is no evidence.
+        assert_eq!(limit_claude(on.clone(), 0, Some("2.0.1 (Claude Code)")), on);
+        assert_eq!(limit_claude(on.clone(), 1, None), on);
+        assert_eq!(limit_claude(on.clone(), 1, Some("garbage")), on);
+    }
+
+    #[test]
+    fn reports_codex_masking_not_supported_below_0_163_0() {
+        let off = (Masking::Off, String::new());
+        let (m, d) = limit_codex(off.clone(), Some("codex-cli 0.162.0"));
+        assert_eq!(m, Masking::NotSupported);
+        assert_eq!(
+            d,
+            "credential_masking arrived in Codex 0.163.0, found 0.162.0"
+        );
+        assert_eq!(limit_codex(off.clone(), Some("codex-cli 0.163.0")), off);
+        assert_eq!(limit_codex(off.clone(), None), off);
+        assert_eq!(
+            HostMasking {
+                host: "Codex CLI",
+                masking: m,
+                detail: d
+            }
+            .line(),
+            "not supported by this version (credential_masking arrived in Codex 0.163.0, found 0.162.0)"
+        );
+    }
+
+    #[test]
+    fn keeps_the_project_note_beside_the_version_verdict() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let settings = write(
+            dir.path(),
+            "user.json",
+            r#"{"sandbox":{"enabled":true,"credentials":{"files":[{"path":"~/.k","mode":"mask"}]}},"network":{"tlsTerminate":{}}}"#,
+        );
+        std::fs::create_dir_all(dir.path().join(".claude")).expect("dir");
+        write(
+            &dir.path().join(".claude"),
+            "settings.json",
+            r#"{"sandbox":{"credentials":{"envVars":[{"name":"X","mode":"mask"}]}}}"#,
+        );
+        let (m, d) = claude_at(&settings, dir.path(), Some("2.1.0 (Claude Code)"));
+        assert_eq!(m, Masking::NotSupported);
+        assert!(d.contains("found 2.1.0"), "{d}");
+        assert!(d.contains("are ignored"), "{d}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gives_up_on_a_host_that_hangs() {
+        let started = Instant::now();
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "sleep 5"]);
+        assert_eq!(stdout_within(&mut cmd, Duration::from_millis(100)), None);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo 2.1.221"]);
+        assert_eq!(
+            stdout_within(&mut cmd, Duration::from_secs(5)).as_deref(),
+            Some("2.1.221\n")
+        );
     }
 }
