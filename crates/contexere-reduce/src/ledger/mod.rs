@@ -1688,7 +1688,7 @@ mod tests {
     /// A stale project sighting is refused (#795). One store, so age is the only
     /// variable.
     #[test]
-    fn a_project_fold_ignores_what_the_session_printed_before_compacting() {
+    fn ignores_project_sightings_from_before_the_session_compacted() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = Store::open_path(&dir.path().join("omni.db")).expect("store");
         let repeated = project_repeat();
