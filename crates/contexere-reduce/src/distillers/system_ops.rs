@@ -920,7 +920,11 @@ fn names_a_path(key: &str, literal: &str) -> bool {
     if !(names_a_file || (only_the_key_pattern_matched(key) && lowercase_only)) {
         return false;
     }
-    let v = literal.trim().trim_end_matches([',', ';']);
+    is_a_path_shape(literal.trim().trim_end_matches([',', ';']))
+}
+
+/// `/a/b` or `~/x` whose segments are path characters and none reads as random.
+fn is_a_path_shape(v: &str) -> bool {
     let Some(rest) = v.strip_prefix("~/").or_else(|| v.strip_prefix('/')) else {
         return false;
     };
@@ -940,6 +944,34 @@ fn names_a_path(key: &str, literal: &str) -> bool {
         && segments.iter().all(|s| path_chars(s) && !random(s))
 }
 
+/// A quoted argument that says where a value comes from rather than holding it
+/// (#1251): an environment variable name with an underscore (`"API_TOKEN"`; base32
+/// has none), a path, a lowercase file name (`"cfg.txt"`), or a prompt that ends in
+/// `:` or `?` with no digit. Anything else, `"hunter2"` or `"opaque-private-value"`,
+/// can be the credential.
+fn names_a_source(literal: &str) -> bool {
+    let v = literal.trim();
+    let env_name = v.contains('_')
+        && v.starts_with(|c: char| c.is_ascii_uppercase())
+        && v.chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && v.split('_')
+            .all(|seg| !seg.is_empty() && seg.chars().any(|c| c.is_ascii_uppercase()));
+    let file_name = v.len() <= 64
+        && v.rsplit_once('.').is_some_and(|(stem, ext)| {
+            (1..=4).contains(&ext.len())
+                && ext.chars().all(|c| c.is_ascii_lowercase())
+                && stem
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.'))
+        });
+    let prompt = v.ends_with([':', '?'])
+        && v.chars().any(|c| c.is_ascii_alphabetic())
+        && v.chars()
+            .all(|c| c.is_ascii_alphabetic() || matches!(c, ' ' | ':' | '?' | '-' | '\'' | '.'));
+    env_name || file_name || prompt || is_a_path_shape(v)
+}
+
 /// A shell expansion names a value instead of holding one, so it applies to
 /// every pattern (#532). The `$` must be unquoted and open an expansion or a
 /// name: `PASSWORD=$3cr3t!` is a literal and stays redacted.
@@ -952,8 +984,8 @@ fn looks_like_shell_expansion(value: &str) -> bool {
 
 /// Source that names a value instead of holding one: a call or a null
 /// literal, for every pattern (#783). Not a dotted reference, which looks like a
-/// JWT; a credential never ends in `)`. Unquoted, with no quote anywhere, so
-/// `decrypt("ghp_real")` stays redacted. A bare identifier is excluded, since
+/// JWT; a credential never ends in `)` or `]`. A quote only around an argument
+/// that names a source, so `decrypt("ghp_real")` stays redacted. A bare identifier is excluded, since
 /// `hunter2` has that shape (#559).
 fn references_instead_of_holding(value: &str) -> bool {
     let v = value.trim().trim_end_matches([',', ';']).trim();
@@ -968,8 +1000,9 @@ fn references_instead_of_holding(value: &str) -> bool {
     if !v.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
         return false;
     }
-    // The call is the guard against a dotted credential; never relax it to "contains a dot".
-    if !(v.ends_with(')') && v.contains('(')) {
+    // The call or subscript is the guard against a dotted credential; never relax it
+    // to "contains a dot". `env[name]` reads a value like a call does (#1251).
+    if !((v.ends_with(')') && v.contains('(')) || (v.ends_with(']') && v.contains('['))) {
         return false;
     }
     // What the #783 charset accepts is delivered exactly as before, so this
@@ -979,19 +1012,26 @@ fn references_instead_of_holding(value: &str) -> bool {
     {
         return true;
     }
-    // Outside the parentheses only a call chain may appear, so `a.b().c()` is
+    // Outside the brackets only a call chain may appear, so `a.b().c()` is
     // one reference and `f(x) g(secret)` is not. Inside, colons, commas and
-    // spaces are arguments (#980), but never a quote.
+    // spaces are arguments (#980), and a quoted argument only when it names a
+    // source (#1251).
     let mut depth = 0usize;
     let mut args = String::new();
-    for c in v.chars() {
-        if depth > 0 {
+    let mut chars = v.chars();
+    while let Some(c) = chars.next() {
+        if depth > 0 && !matches!(c, '"' | '\'' | '`') {
             args.push(c);
         }
         match c {
-            '"' | '\'' | '`' => return false,
-            '(' => depth += 1,
-            ')' => depth = depth.saturating_sub(1),
+            '"' | '\'' | '`' => {
+                let literal: String = chars.by_ref().take_while(|&q| q != c).collect();
+                if depth == 0 || !names_a_source(&literal) {
+                    return false;
+                }
+            }
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth = depth.saturating_sub(1),
             _ if depth == 0
                 && !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '[' | ']' | ':')) =>
             {
@@ -2963,7 +3003,7 @@ mod tests {
         for (key, value) in [
             // A bare identifier: `hunter2`'s shape (#559).
             ("token", " other_var"),
-            // A quote anywhere, so `os.environ["TOK"]` is cut.
+            // A quoted argument that is not a source name: no underscore, as base32.
             ("token", " os.environ[\"TOK\"]"),
             ("token", " decrypt(\"ghp_realLookingValue1234\")"),
             ("token", " \"ghp_realLookingValueHere1234\""),
@@ -2983,6 +3023,31 @@ mod tests {
                 redact_assignment(key, value).is_some(),
                 "{key}={value} could carry a credential and was delivered"
             );
+        }
+    }
+
+    /// A call or subscript reads a key from a file, the environment or a prompt
+    /// (#1251). The quoted argument names the source, so the line stays readable.
+    #[test]
+    fn delivers_a_key_read_from_a_named_source() {
+        for (key, value) in [
+            ("b_key", r#" open("cfg.txt").read()"#),
+            ("c_key", r#" os.environ["API_TOKEN"]"#),
+            ("d_key", r#" os.environ.get("API_TOKEN")"#),
+            ("e_key", " env[name]"),
+            ("f_password", r#" input("password: ")"#),
+            ("i_key", r#" load_key("~/.example-api-key")"#),
+        ] {
+            assert_eq!(redact_assignment(key, value), None, "{key} {value} was redacted");
+        }
+        for (key, value) in [
+            ("token", r#" login("admin", "hunter2")"#),
+            ("token", r#" os.environ.get("JBSWY3DPEHPK3PXP")"#),
+            ("token", r#" decrypt("opaque-private-value")"#),
+            ("token", r#" cfg["token"]"#),
+            ("token", r#" f("cfg.txt") "sk-ant-real""#),
+        ] {
+            assert!(redact_assignment(key, value).is_some(), "{key} {value} was delivered");
         }
     }
 
