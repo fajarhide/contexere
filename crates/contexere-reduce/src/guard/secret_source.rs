@@ -980,6 +980,8 @@ mod tests {
         let repo = home.join("proj");
         let loose = root.path().join("loose");
         std::fs::create_dir_all(repo.join(".git")).expect("repo");
+        // Home is a dotfiles repo too, which must not make `~/.env` exempt.
+        std::fs::create_dir_all(home.join(".git")).expect("dotfiles");
         std::fs::create_dir_all(&loose).expect("dir");
         let dev = vec![
             format!("{}/.env.*", repo.display()),
