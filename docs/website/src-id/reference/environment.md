@@ -39,6 +39,20 @@ penulisan berbaris antre, yang biasanya jadi alasan `contexere exec` tampak
 menggantung. Ia juga wajib ketika menjalankan test suite terhadap pemasangan yang
 hidup.
 
+## Log audit
+
+Setiap percobaan yang ditolak untuk mencetak sumber kredensial, oleh hook pra-alat atau
+oleh `contexere_run`, menambah satu baris ke `audit.jsonl` di direktori data (di samping
+`contexere.db`). Tiap baris berupa JSON dengan `time` (UTC, RFC 3339), `agent`, `action`
+(`pre_hook` atau `mcp_run`), `source` (nama berkas, tidak pernah isinya), `destination`
+dan `result` (`refused`). Berkasnya hanya ditambah di akhir, diputar pada 10 MB, dan tiga
+berkas putaran terakhir tersimpan sebagai `audit.jsonl.1` sampai `audit.jsonl.3`. Kalau
+log tidak bisa ditulis, penolakan tetap berjalan dan hook tidak mengeluh.
+
+```sh
+grep -c '"result":"refused"' ~/.contexere/audit.jsonl
+```
+
 ## Perintah yang dijalankan lewat server MCP
 
 | variabel | efeknya |

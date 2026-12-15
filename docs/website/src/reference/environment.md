@@ -36,6 +36,20 @@ scorer, and a shared warm database serialises writes, which is the usual reason
 `contexere exec` looks like it has hung. It is also required when running the test suite
 against a live installation.
 
+## The audit log
+
+Every refused attempt to print a credential source, by the pre-tool hook or by
+`contexere_run`, adds one line to `audit.jsonl` in the data directory (beside
+`contexere.db`). Each line is JSON with `time` (UTC, RFC 3339), `agent`, `action`
+(`pre_hook` or `mcp_run`), `source` (the file name, never its content), `destination` and
+`result` (`refused`). The file is append-only, rotated at 10 MB, and the last three
+rotated files stay as `audit.jsonl.1` to `audit.jsonl.3`. If the log cannot be written,
+the refusal still happens and the hook stays silent about it.
+
+```sh
+grep -c '"result":"refused"' ~/.contexere/audit.jsonl
+```
+
 ## Commands run through the MCP server
 
 | variable | effect |

@@ -86,6 +86,10 @@ fn in_linked_worktree(cwd: &str) -> bool {
 }
 
 fn process_payload(input_str: &str) -> Option<String> {
+    process_payload_at(input_str, &crate::guard::audit::path())
+}
+
+fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<String> {
     let parsed: PreHookInput = serde_json::from_str(input_str).ok()?;
     let cmd_str = parsed.tool_input.command.as_ref()?;
 
@@ -98,6 +102,14 @@ fn process_payload(input_str: &str) -> Option<String> {
         )
     {
         let reason = crate::guard::secret_source::denial(&source);
+        // The refusal stands whether or not the line is written (fail open).
+        let _ = crate::guard::audit::record(
+            audit_log,
+            parsed.agent_id.as_deref(),
+            "pre_hook",
+            &source,
+            Some("model_context"),
+        );
         if parsed.hook_event_name.as_deref() == Some("BeforeTool") {
             return serde_json::to_string(&json!({ "decision": "deny", "reason": reason })).ok();
         }
@@ -207,6 +219,33 @@ mod tests {
     fn tells_codex_apart_from_claude_by_the_payload_alone() {
         assert_eq!(host_from_payload(None, true), Some("codex_cli"));
         assert_eq!(host_from_payload(None, false), None);
+    }
+
+    fn deny_payload() -> String {
+        let src = format!("{}env", ".");
+        format!(
+            r#"{{"tool_name":"Bash","agent_id":"a1","tool_input":{{"command":"cat ~/{src}"}}}}"#
+        )
+    }
+
+    #[test]
+    fn logs_the_credential_deny_once_without_file_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("audit.jsonl");
+        let out = process_payload_at(&deny_payload(), &log).unwrap();
+        assert!(out.contains("deny"));
+        let text = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(text.lines().count(), 1);
+        assert!(text.contains("\"agent\":\"a1\""));
+    }
+
+    #[test]
+    fn still_denies_when_the_audit_log_cannot_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let blocker = dir.path().join("file");
+        std::fs::write(&blocker, "x").unwrap();
+        let out = process_payload_at(&deny_payload(), &blocker.join("audit.jsonl")).unwrap();
+        assert!(out.contains("deny"));
     }
 
     #[test]
