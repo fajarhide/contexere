@@ -19,8 +19,8 @@
 
 use serde::Serialize;
 use serde_json::Value;
-use std::path::Path;
 use std::io::Read;
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -89,7 +89,10 @@ pub fn decide_claude(user: &Value, project_has_mask: bool) -> (Masking, String) 
 
 /// Upgrading does not make a project's mask entries count, so this note survives
 /// every verdict, the version one included (#1270 review).
-fn with_project_note((masking, mut detail): (Masking, String), project_has_mask: bool) -> (Masking, String) {
+fn with_project_note(
+    (masking, mut detail): (Masking, String),
+    project_has_mask: bool,
+) -> (Masking, String) {
     if project_has_mask {
         if !detail.is_empty() {
             detail.push_str(", ");
@@ -271,7 +274,11 @@ fn claude_at(settings: &Path, project_dir: &Path, version: Option<&str>) -> (Mas
     match parse(settings) {
         None => decide_claude(&Value::Null, project_has_mask),
         Some(Ok(v)) => with_project_note(
-            limit_claude(decide_claude_user(&v), mask_entries_in(&v, &["files"]), version),
+            limit_claude(
+                decide_claude_user(&v),
+                mask_entries_in(&v, &["files"]),
+                version,
+            ),
             project_has_mask,
         ),
         Some(Err(())) => (
@@ -554,6 +561,9 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(2));
         let mut cmd = Command::new("sh");
         cmd.args(["-c", "echo 2.1.221"]);
-        assert_eq!(stdout_within(&mut cmd, Duration::from_secs(5)).as_deref(), Some("2.1.221\n"));
+        assert_eq!(
+            stdout_within(&mut cmd, Duration::from_secs(5)).as_deref(),
+            Some("2.1.221\n")
+        );
     }
 }
