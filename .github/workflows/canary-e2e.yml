@@ -69,11 +69,11 @@ jobs:
           jq '.sandbox = {
                 enabled: true,
                 failIfUnavailable: true,
-                allowAllUnixSockets: true,
                 autoAllowBashIfSandboxed: true,
                 allowUnsandboxedCommands: false,
                 network: {
                   tlsTerminate: {},
+                  allowAllUnixSockets: true,
                   allowedDomains: ["service.test", "attacker.test"]
                 },
                 credentials: {
