@@ -32,7 +32,10 @@ fn a_cut_jq_stream_after_curl_passes_through() {
 
     let out = process_payload(&payload, Some(store.clone()), None);
 
-    assert!(out.is_none(), "a jq stream must reach the agent as printed: {out:?}");
+    assert!(
+        out.is_none(),
+        "a jq stream must reach the agent as printed: {out:?}"
+    );
     let rows = store.passthrough_reasons(0);
     assert!(
         rows.iter().any(|(reason, _)| reason == "structured:json"),
