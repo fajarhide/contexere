@@ -815,9 +815,9 @@ pub fn mask_named_columns(content: &str) -> Option<(String, usize)> {
         || list_item
         || !cells.iter().all(|c| reads_as_a_column(c))
         || (cells.iter().any(|c| reads_as_data(c))
-            && hidden
-                .iter()
-                .all(|&i| cells[i].split_whitespace().count() >= crate::guard::limits::MIN_PROSE_WORDS))
+            && hidden.iter().all(|&i| {
+                cells[i].split_whitespace().count() >= crate::guard::limits::MIN_PROSE_WORDS
+            }))
     {
         return None;
     }
