@@ -230,21 +230,22 @@ mod tests {
 
     #[test]
     fn logs_the_credential_deny_once_without_file_content() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("test setup");
         let log = dir.path().join("audit.jsonl");
-        let out = process_payload_at(&deny_payload(), &log).unwrap();
+        let out = process_payload_at(&deny_payload(), &log).expect("test setup");
         assert!(out.contains("deny"));
-        let text = std::fs::read_to_string(&log).unwrap();
+        let text = std::fs::read_to_string(&log).expect("test setup");
         assert_eq!(text.lines().count(), 1);
         assert!(text.contains("\"agent\":\"a1\""));
     }
 
     #[test]
     fn still_denies_when_the_audit_log_cannot_be_written() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("test setup");
         let blocker = dir.path().join("file");
-        std::fs::write(&blocker, "x").unwrap();
-        let out = process_payload_at(&deny_payload(), &blocker.join("audit.jsonl")).unwrap();
+        std::fs::write(&blocker, "x").expect("test setup");
+        let out =
+            process_payload_at(&deny_payload(), &blocker.join("audit.jsonl")).expect("test setup");
         assert!(out.contains("deny"));
     }
 
