@@ -284,16 +284,16 @@ fn plan_begin_over(seeds: Vec<(std::path::PathBuf, String)>) {
     });
 }
 
+/// What a planned install wrote and read.
+type PlannedInstall = (
+    Vec<(std::path::PathBuf, Option<String>, String)>,
+    Vec<std::path::PathBuf>,
+);
+
 /// Runs `install` as a plan and returns what it recorded, even when it fails or
 /// panics partway: each file is judged on its own, so one odd file must not hide
 /// the others.
-fn planned_install(
-    agent: &dyn AgentIntegration,
-    exe_path: &str,
-) -> (
-    Vec<(std::path::PathBuf, Option<String>, String)>,
-    Vec<std::path::PathBuf>,
-) {
+fn planned_install(agent: &dyn AgentIntegration, exe_path: &str) -> PlannedInstall {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| agent.install(exe_path)));
     let plan = PLAN.with(|p| p.borrow_mut().take()).unwrap_or_default();
     (plan.files, plan.reads)
