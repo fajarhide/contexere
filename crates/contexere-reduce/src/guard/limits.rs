@@ -14,6 +14,9 @@ pub const MIN_PROSE_WORDS: usize = 4;
 /// A URL password of only `x` or `*` this long is a stand-in, not a value (#1210).
 pub const MIN_PLACEHOLDER_RUN: usize = 3;
 
+/// A URL path segment longer than this may be a webhook's secret, so the URL stays hidden (#1262).
+pub const MAX_ENDPOINT_SEGMENT: usize = 12;
+
 /// How long `exec` waits for stderr after the command exits: a background process
 /// can hold it open long after the command is done (#1037 review).
 pub const STDERR_DRAIN: std::time::Duration = std::time::Duration::from_secs(2);

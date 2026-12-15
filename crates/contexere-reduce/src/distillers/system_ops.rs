@@ -1,6 +1,7 @@
 use crate::distillers::Distiller;
 use crate::guard::limits::{
-    MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_PROSE_WORDS, MIN_SECRET_RUN,
+    MAX_ENDPOINT_SEGMENT, MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_PROSE_WORDS,
+    MIN_SECRET_RUN,
 };
 use crate::pipeline::{OutputSegment, SignalTier};
 
@@ -860,6 +861,53 @@ fn is_a_url_without_credentials(key: &str, literal: &str) -> bool {
         })
 }
 
+/// An http(s) URL that is a host, or a host and a short lowercase path, under any key:
+/// `API = "https://api.example.com"` names who is called (#1262). A webhook carries
+/// its secret in the path (`/services/T0/B0/Xyz`), and a mixed-case, long or numeric
+/// segment, userinfo, a query or a fragment keeps it hidden.
+fn is_a_bare_endpoint(literal: &str) -> bool {
+    let url = literal.trim().trim_end_matches([',', ';']);
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let mut parts = rest.trim_end_matches('/').split('/');
+    let host = parts.next().unwrap_or_default();
+    !host.is_empty()
+        && !rest.contains(['@', '?', '#'])
+        && !rest.contains(char::is_whitespace)
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
+        && parts.all(|seg| {
+            !seg.is_empty()
+                && seg.len() <= MAX_ENDPOINT_SEGMENT
+                && seg.chars().all(|c| {
+                    c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '_' | '.')
+                })
+                && seg.chars().any(|c| c.is_ascii_lowercase())
+        })
+}
+
+/// A key that says it holds a variable's name (`TOKEN_ENV`, `SECRET_VAR`), over an
+/// upper-case name with an underscore: `"EXAMPLE_TOKEN"` is where the token is read
+/// from, not the token (#1262). Base32 secrets are upper case too, so both must agree.
+fn names_a_variable(key: &str, literal: &str) -> bool {
+    let k = key.trim().to_uppercase();
+    let v = literal.trim();
+    ["_ENV", "_VAR", "_ENV_VAR", "_VARIABLE"]
+        .iter()
+        .any(|s| k.ends_with(s))
+        && v.contains('_')
+        && v.starts_with(|c: char| c.is_ascii_uppercase())
+        && v.chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        && v.split('_')
+            .all(|seg| !seg.is_empty() && seg.chars().any(|c| c.is_ascii_uppercase()))
+}
+
 /// An absolute or `~/` path names where a secret lives, not the secret (#950).
 /// The shape alone is weak evidence, since base64 can open with `/`
 /// (`/Ab3dEf/Gh4jKlMn`), so the key has to agree: one that names a file
@@ -1069,6 +1117,8 @@ fn redact_assignment(key: &str, value: &str) -> Option<String> {
         || looks_like_parenthesized_code(key, value)
         || (is_a_url_without_credentials(key, literal) && is_only_punctuation(tail))
         || (names_a_path(key, literal) && is_only_punctuation(tail))
+        || (is_a_bare_endpoint(literal) && is_only_punctuation(tail))
+        || (names_a_variable(key, literal) && is_only_punctuation(tail))
         || (quoted.is_some() && is_only_punctuation(tail) && is_quoted_prose(literal))
     {
         return None;
@@ -1188,11 +1238,14 @@ fn redact_after_operator(line: &str) -> Option<(String, u32)> {
         };
         if redact_assignment(key, judged).is_some() {
             // The text after a quoted value stays only when its end is certain (#1117,
-            // #1126); anything else, and every unquoted value, is hidden to the end.
+            // #1126). An unquoted word ends at whitespace or an operator, unless a quote or
+            // a trailing backslash could carry it on (#1261); then it is hidden to the end.
             let cut = if value.starts_with(['"', '\'']) {
                 quoted_end(rest).unwrap_or(rest.len())
-            } else {
+            } else if value.contains(['"', '\'', '`', '\\']) {
                 rest.len()
+            } else {
+                value.len()
             };
             let hidden =
                 redact_assignment(key, &rest[..cut]).unwrap_or_else(|| "[REDACTED]".to_string());
@@ -1447,6 +1500,22 @@ fn is_placeholder_password(pw: &str) -> bool {
         lower.as_str(),
         "pass" | "password" | "passwd" | "example" | "changeme" | "placeholder"
     ) || (pw.len() >= MIN_PLACEHOLDER_RUN && lower.chars().all(|c| c == 'x' || c == '*'))
+        || is_a_variable_reference(pw)
+}
+
+/// `$NAME`, `${NAME}` or Kubernetes' `$(NAME)`, and nothing else: it names where the
+/// password comes from, so a manifest still shows it holds no literal (#1261).
+fn is_a_variable_reference(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix('$') else {
+        return false;
+    };
+    let name = rest
+        .strip_prefix('{')
+        .and_then(|r| r.strip_suffix('}'))
+        .or_else(|| rest.strip_prefix('(').and_then(|r| r.strip_suffix(')')))
+        .unwrap_or(rest);
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// The structured shapes above, in one line, with how many were hidden.
@@ -1720,6 +1789,41 @@ fn distill_fallback(segments: &[OutputSegment]) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Both values name something, neither holds a secret (#1262).
+    #[test]
+    fn keeps_a_bare_endpoint_and_a_variable_name() {
+        let out = redact_sensitive_assignments(
+            "API = \"https://api.example.com\"\nTOKEN_ENV = \"EXAMPLE_TOKEN\"\n",
+        );
+        assert!(out.is_none(), "{out:?}");
+        // A webhook's path, a query and a base32 value under a plain key stay hidden.
+        for line in [
+            "API = \"https://hooks.example.com/services/T0AB/B0CD/Xyz9Abc\"",
+            "API = \"https://api.example.com/v1?key=abc\"",
+            "API = \"https://api.example.com/webhooks/123456789012345678\"",
+            "TOKEN = \"JBSWY3DP_EHPK3PXP\"",
+        ] {
+            assert!(redact_sensitive_assignments(line).is_some(), "{line}");
+        }
+    }
+
+    /// A URL whose password is a reference holds no literal, and a masked unquoted
+    /// value ends with its shell word (#1261).
+    #[test]
+    fn a_referenced_url_password_is_kept_and_a_mask_ends_with_its_word() {
+        let pw = concat!("DB_PASS", "WORD");
+        for reference in [format!("${pw}"), format!("${{{pw}}}"), format!("$({pw})")] {
+            let line = format!(
+                "run `bash -c \"export DATABASE_URL=postgresql://u:{reference}@db/app && npm start\"`, which"
+            );
+            assert!(redact_in_place(&line).is_none(), "{line}");
+        }
+        let line = "run `bash -c \"export API_TOKEN=opaque-literal-1261 && npm start\"`, which";
+        let (out, _) = redact_in_place(line).expect("hidden");
+        assert!(!out.contains("opaque-literal"), "{out}");
+        assert!(out.contains("&& npm start"), "{out}");
+    }
+
     /// Shapes that reached the model with the secret in them (GHSA-4fjc-frjg-fj9v).
     #[test]
     fn hides_keys_tokens_and_passwords_in_their_usual_shapes() {

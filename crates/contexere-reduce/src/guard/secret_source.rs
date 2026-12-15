@@ -769,7 +769,8 @@ fn reads_as_a_column(cell: &str) -> bool {
 fn reads_as_data(cell: &str) -> bool {
     let c = cell.trim();
     c.chars().any(|ch| ch.is_ascii_digit())
-        && c.chars().all(|ch| ch.is_ascii_digit() || matches!(ch, '-' | '.' | '/'))
+        && c.chars()
+            .all(|ch| ch.is_ascii_digit() || matches!(ch, '-' | '.' | '/'))
 }
 
 /// A CSV or TSV whose header names a secret, with those columns hidden on every
