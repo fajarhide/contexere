@@ -146,6 +146,7 @@ mod tests {
                 .expect("block the rotation");
         }
         assert!(record_capped(&p, "a", "pre_hook", "~/.key", None, 1).is_err());
-        assert_eq!(std::fs::read_to_string(&p).expect("read the log"), "old\n");
+        let kept = std::fs::read_to_string(&p).expect("read the log");
+        assert_eq!(kept.lines().collect::<Vec<_>>(), ["old"]);
     }
 }
