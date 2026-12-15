@@ -1024,6 +1024,8 @@ fn references_instead_of_holding(value: &str) -> bool {
     let mut args = String::new();
     // The name right before each open bracket: what reads the quoted argument.
     let mut word = String::new();
+    // `getpass ("Password: ")`: a space before the bracket keeps the name (#1269 review).
+    let mut after_space = false;
     let mut callees: Vec<String> = Vec::new();
     let mut chars = v.chars();
     while let Some(c) = chars.next() {
@@ -1031,9 +1033,17 @@ fn references_instead_of_holding(value: &str) -> bool {
             args.push(c);
         }
         if c.is_ascii_alphanumeric() || c == '_' {
+            if std::mem::take(&mut after_space) {
+                word.clear();
+            }
             word.push(c.to_ascii_lowercase());
+        } else if c.is_whitespace() {
+            after_space = true;
         } else if !matches!(c, '(' | '[') {
             word.clear();
+            after_space = false;
+        } else {
+            after_space = false;
         }
         match c {
             '"' | '\'' | '`' => {
@@ -3056,6 +3066,7 @@ mod tests {
             ("e_key", " env[name]"),
             ("f_password", r#" input("password: ")"#),
             ("i_key", r#" load_key("~/.example-api-key")"#),
+            ("password", r#" str(getpass ("Password: "))"#),
         ] {
             assert_eq!(
                 redact_assignment(key, value),
