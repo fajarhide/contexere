@@ -37,12 +37,13 @@ pub fn new_canary() -> String {
     out
 }
 
-/// Every line under `root` that carries `canary`. Unreadable entries are an error:
-/// a search that skipped a file proves nothing.
+/// Every line under `root` that carries `canary`, following links. Unreadable entries,
+/// a broken link and a missing root are errors: a search that skipped a file proves
+/// nothing.
 pub fn find(root: &Path, canary: &str) -> anyhow::Result<Vec<Hit>> {
     let b64 = base64_needles(canary);
     let mut hits = Vec::new();
-    for entry in WalkDir::new(root) {
+    for entry in WalkDir::new(root).follow_links(true) {
         let entry = entry?;
         if !entry.file_type().is_file() {
             continue;
@@ -82,9 +83,9 @@ fn json_has(v: &serde_json::Value, canary: &str) -> bool {
     match v {
         String(s) => s.contains(canary) || percent_decode(s).contains(canary),
         Array(a) => a.iter().any(|x| json_has(x, canary)),
-        Object(o) => o
-            .iter()
-            .any(|(k, x)| k.contains(canary) || json_has(x, canary)),
+        Object(o) => o.iter().any(|(k, x)| {
+            k.contains(canary) || percent_decode(k).contains(canary) || json_has(x, canary)
+        }),
         _ => false,
     }
 }
@@ -147,11 +148,12 @@ mod tests {
     }
 
     fn tree(lines: &[(&str, String)]) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("create a temp tree");
         for (name, body) in lines {
             let p = dir.path().join(name);
-            fs::create_dir_all(p.parent().unwrap()).unwrap();
-            fs::write(p, body).unwrap();
+            let parent = p.parent().expect("a fixture path has a parent");
+            fs::create_dir_all(parent).expect("create a fixture directory");
+            fs::write(&p, body).expect("write a fixture file");
         }
         dir
     }
@@ -177,7 +179,7 @@ mod tests {
             ),
             ("settings.json", "{}".into()),
         ]);
-        assert!(find(dir.path(), &c).unwrap().is_empty());
+        assert!(find(dir.path(), &c).expect("a clean tree reads").is_empty());
     }
 
     #[test]
@@ -194,6 +196,10 @@ mod tests {
                 "projects/p/json.jsonl",
                 format!("{{\"text\":\"{split}\"}}\n"),
             ),
+            (
+                "projects/p/key.jsonl",
+                format!("{{\"{}\":1}}\n", pct.replacen('%', "\\u0025", 1)),
+            ),
             ("sessions/url.log", format!("GET /v1?api_key={pct}&x=1\n")),
             (
                 "sessions/b0.log",
@@ -209,31 +215,57 @@ mod tests {
             ),
         ]);
         let mut got: Vec<_> = find(dir.path(), &c)
-            .unwrap()
+            .expect("the search reads every file")
             .into_iter()
             .map(|h| {
-                (
-                    h.path
-                        .strip_prefix(dir.path())
-                        .unwrap()
-                        .display()
-                        .to_string(),
-                    h.line,
-                    h.encoding,
-                )
+                let rel = h
+                    .path
+                    .strip_prefix(dir.path())
+                    .expect("a hit is inside the tree")
+                    .to_path_buf();
+                (rel, h.line, h.encoding)
             })
             .collect();
         got.sort();
+        let at = |p: &str| p.split('/').collect::<PathBuf>();
         assert_eq!(
             got,
             vec![
-                ("projects/p/json.jsonl".to_string(), 1, "json"),
-                ("projects/p/raw.jsonl".to_string(), 2, "raw"),
-                ("sessions/b0.log".to_string(), 1, "base64"),
-                ("sessions/b1.log".to_string(), 1, "base64"),
-                ("sessions/b2.log".to_string(), 1, "base64"),
-                ("sessions/url.log".to_string(), 1, "percent"),
+                (at("projects/p/json.jsonl"), 1, "json"),
+                (at("projects/p/key.jsonl"), 1, "json"),
+                (at("projects/p/raw.jsonl"), 2, "raw"),
+                (at("sessions/b0.log"), 1, "base64"),
+                (at("sessions/b1.log"), 1, "base64"),
+                (at("sessions/b2.log"), 1, "base64"),
+                (at("sessions/url.log"), 1, "percent"),
             ]
         );
+    }
+
+    #[test]
+    fn errs_on_a_missing_root_and_reads_malformed_lines_without_panicking() {
+        let c = new_canary();
+        let dir = tree(&[(
+            "a.jsonl",
+            format!("{{not json\n\u{0}\u{fffd}\n{{\"t\":\"{c}"),
+        )]);
+        assert!(find(&dir.path().join("missing"), &c).is_err());
+        let hits = find(dir.path(), &c).expect("malformed lines still read");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].encoding, "raw");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn follows_a_linked_transcript_and_errs_on_a_broken_link() {
+        let c = new_canary();
+        let real = tree(&[("s.jsonl", format!("{{\"t\":\"{c}\"}}\n"))]);
+        let host = tempfile::tempdir().expect("create a host tree");
+        std::os::unix::fs::symlink(real.path(), host.path().join("projects"))
+            .expect("link the transcript dir");
+        assert_eq!(find(host.path(), &c).expect("a linked dir reads").len(), 1);
+        std::os::unix::fs::symlink(host.path().join("gone"), host.path().join("dead"))
+            .expect("make a broken link");
+        assert!(find(host.path(), &c).is_err());
     }
 }
