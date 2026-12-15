@@ -333,7 +333,7 @@ mod tests {
     /// `jq 'a, b'` output, whole or cut by `head`, is JSON; text that opens with a
     /// value is not (#1260).
     #[test]
-    fn a_jq_value_stream_is_json_and_text_is_not() {
+    fn recognizes_jq_streams_without_claiming_text() {
         for stream in [
             "12\n[\n  \"a\",\n  \"b\"\n]\n{\n  \"c\": 1\n}",
             "{\n  \"a\": 1\n}\n{\n  \"b\": {\n    \"c\":",

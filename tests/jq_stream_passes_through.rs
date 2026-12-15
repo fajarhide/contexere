@@ -19,7 +19,7 @@ fn jq_stream() -> String {
 }
 
 #[test]
-fn a_cut_jq_stream_after_curl_passes_through() {
+fn passes_a_cut_jq_stream_after_curl_through() {
     let dir = tempfile::tempdir().expect("temp dir");
     let store = Arc::new(Store::open_path(&dir.path().join("c.db")).expect("temp store"));
     let content = jq_stream();
