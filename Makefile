@@ -85,7 +85,11 @@ binary-check:
 	rm -rf $(CURDIR)/target/omni-smoke
 	CONTEXERE_HOME=$(CURDIR)/target/omni-smoke tests/smoke_test.sh "$(CI_BIN)"
 
-ci: fmt clippy test security binary-check
+# The release-sha script edits and commits two repos, so it is tested in throwaway ones (#1255).
+release-sha-test:
+	bash tests/release_sha_test.sh
+
+ci: fmt clippy test security release-sha-test binary-check
 	@echo "========================================"
 	@echo "🚀 All CI checks passed successfully! 🚀"
 	@echo "========================================"
