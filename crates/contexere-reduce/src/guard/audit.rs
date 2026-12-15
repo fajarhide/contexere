@@ -4,10 +4,7 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// Rotate once the file reaches this size.
-const MAX_BYTES: u64 = 10 * 1024 * 1024;
-/// Rotated files kept beside the live one: `audit.jsonl.1` to `audit.jsonl.3`.
-const KEEP: u32 = 3;
+use crate::guard::limits::{AUDIT_KEEP, AUDIT_MAX_BYTES};
 
 pub fn path() -> PathBuf {
     crate::paths::data_home().join("audit.jsonl")
@@ -17,17 +14,17 @@ pub fn path() -> PathBuf {
 /// refuse to run when its line cannot be written.
 pub fn record(
     path: &Path,
-    agent: Option<&str>,
+    agent: &str,
     action: &str,
     source: &str,
     destination: Option<&str>,
 ) -> std::io::Result<()> {
-    record_capped(path, agent, action, source, destination, MAX_BYTES)
+    record_capped(path, agent, action, source, destination, AUDIT_MAX_BYTES)
 }
 
 fn record_capped(
     path: &Path,
-    agent: Option<&str>,
+    agent: &str,
     action: &str,
     source: &str,
     destination: Option<&str>,
@@ -35,7 +32,7 @@ fn record_capped(
 ) -> std::io::Result<()> {
     let mut line = serde_json::json!({
         "time": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        "agent": agent.unwrap_or("unknown"),
+        "agent": agent,
         "action": action,
         "source": source,
         "destination": destination,
@@ -49,7 +46,8 @@ fn record_capped(
     }
     // shortcut: two processes can rotate at once and lose one rotated file, add a lock if that matters.
     if std::fs::metadata(path).is_ok_and(|m| m.len() >= max_bytes) {
-        rotate(path);
+        // Without a rotation the file would grow past the cap, so the append stops too.
+        rotate(path)?;
     }
     let mut opts = std::fs::OpenOptions::new();
     opts.create(true).append(true);
@@ -58,20 +56,24 @@ fn record_capped(
     opts.open(path)?.write_all(line.as_bytes())
 }
 
-fn rotate(path: &Path) {
+fn rotate(path: &Path) -> std::io::Result<()> {
     let numbered = |n: u32| {
         let mut p = path.as_os_str().to_owned();
         p.push(format!(".{n}"));
         PathBuf::from(p)
     };
-    for n in (1..KEEP).rev() {
-        let _ = std::fs::rename(numbered(n), numbered(n + 1));
+    for n in (1..AUDIT_KEEP).rev() {
+        // A missing older file is normal; any other failure means the cap cannot hold.
+        match std::fs::rename(numbered(n), numbered(n + 1)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
-    let _ = std::fs::rename(path, numbered(1));
+    std::fs::rename(path, numbered(1))
 }
 
 /// A refusal in the live log. A hook fails open, so a write error is dropped here.
-pub fn log_refusal(agent: Option<&str>, action: &str, source: &str) {
+pub fn log_refusal(agent: &str, action: &str, source: &str) {
     let _ = record(&path(), agent, action, source, Some("model_context"));
 }
 
@@ -81,20 +83,19 @@ mod tests {
 
     #[test]
     fn logs_one_line_per_refusal_without_a_value() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("make a temp dir");
         let p = dir.path().join("audit.jsonl");
-        record(
-            &p,
-            Some("agent-1"),
-            "pre_hook",
-            "~/.key",
-            Some("model_context"),
-        )
-        .unwrap();
-        let text = std::fs::read_to_string(&p).unwrap();
+        record(&p, "agent-1", "pre_hook", "~/.key", Some("model_context"))
+            .expect("write the audit line");
+        let text = std::fs::read_to_string(&p).expect("read the audit log");
         assert_eq!(text.lines().count(), 1);
-        let v: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
-        let mut keys: Vec<_> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        let v: serde_json::Value = serde_json::from_str(text.trim()).expect("a JSON line");
+        let mut keys: Vec<_> = v
+            .as_object()
+            .expect("a JSON object")
+            .keys()
+            .map(String::as_str)
+            .collect();
         keys.sort_unstable();
         assert_eq!(
             keys,
@@ -103,28 +104,45 @@ mod tests {
         assert_eq!(v["agent"], "agent-1");
         assert_eq!(v["source"], "~/.key");
         assert_eq!(v["result"], "refused");
-        assert!(v["time"].as_str().unwrap().ends_with('Z'));
+        assert!(v["time"].as_str().expect("time is a string").ends_with('Z'));
     }
 
     #[test]
     fn returns_an_error_when_the_log_cannot_be_written() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("make a temp dir");
         // A directory where the file should be: the parent is fine, the open fails.
-        assert!(record(dir.path(), None, "pre_hook", "~/.key", None).is_err());
+        assert!(record(dir.path(), "a", "pre_hook", "~/.key", None).is_err());
     }
 
     #[test]
     fn rotates_at_the_cap_and_keeps_three_files() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("make a temp dir");
         let p = dir.path().join("audit.jsonl");
         for _ in 0..6 {
-            record_capped(&p, None, "pre_hook", "~/.key", None, 1).unwrap();
+            record_capped(&p, "a", "pre_hook", "~/.key", None, 1).expect("write and rotate");
         }
         let name = |n: &str| dir.path().join(format!("audit.jsonl{n}"));
         for n in ["", ".1", ".2", ".3"] {
             assert!(name(n).exists(), "missing audit.jsonl{n}");
         }
         assert!(!name(".4").exists());
-        assert_eq!(std::fs::read_to_string(&p).unwrap().lines().count(), 1);
+        assert_eq!(
+            std::fs::read_to_string(&p)
+                .expect("read the audit log")
+                .lines()
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn stops_appending_when_rotation_fails() {
+        let dir = tempfile::tempdir().expect("make a temp dir");
+        let p = dir.path().join("audit.jsonl");
+        std::fs::write(&p, "old\n").expect("seed the log");
+        // A directory at `.1` makes renaming the live file onto it fail.
+        std::fs::create_dir_all(dir.path().join("audit.jsonl.1").join("x")).expect("block .1");
+        assert!(record_capped(&p, "a", "pre_hook", "~/.key", None, 1).is_err());
+        assert_eq!(std::fs::read_to_string(&p).expect("read the log"), "old\n");
     }
 }

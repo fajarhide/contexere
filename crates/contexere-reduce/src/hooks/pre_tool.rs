@@ -105,7 +105,10 @@ fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<St
         // The refusal stands whether or not the line is written (fail open).
         let _ = crate::guard::audit::record(
             audit_log,
-            parsed.agent_id.as_deref(),
+            &parsed
+                .agent_id
+                .clone()
+                .unwrap_or_else(crate::agents::multiagent::detect_agent_id),
             "pre_hook",
             &source,
             Some("model_context"),
@@ -237,6 +240,21 @@ mod tests {
         let text = std::fs::read_to_string(&log).expect("test setup");
         assert_eq!(text.lines().count(), 1);
         assert!(text.contains("\"agent\":\"a1\""));
+    }
+
+    #[test]
+    fn logs_the_detected_agent_when_the_payload_names_none() {
+        let dir = tempfile::tempdir().expect("make a temp dir");
+        let log = dir.path().join("audit.jsonl");
+        let src = format!("{}env", ".");
+        let payload = format!(r#"{{"tool_name":"Bash","tool_input":{{"command":"cat ~/{src}"}}}}"#);
+        process_payload_at(&payload, &log).expect("a deny");
+        let text = std::fs::read_to_string(&log).expect("read the log");
+        let want = format!(
+            "\"agent\":\"{}\"",
+            crate::agents::multiagent::detect_agent_id()
+        );
+        assert!(text.contains(&want), "{text}");
     }
 
     #[test]
