@@ -1,6 +1,6 @@
 use crate::distillers::Distiller;
 use crate::guard::limits::{
-    MAX_ENDPOINT_SEGMENT, MAX_PARENTHESES_DEPTH, MIN_PLACEHOLDER_RUN, MIN_PROSE_WORDS,
+    MAX_ENDPOINT_SEGMENT, MAX_FILE_EXTENSION, MAX_PARENTHESES_DEPTH, MAX_SOURCE_FILE_NAME, MIN_PLACEHOLDER_RUN, MIN_PROSE_WORDS,
     MIN_SECRET_RUN,
 };
 use crate::pipeline::{OutputSegment, SignalTier};
@@ -945,11 +945,13 @@ fn is_a_path_shape(v: &str) -> bool {
 }
 
 /// A quoted argument that says where a value comes from rather than holding it
-/// (#1251): an environment variable name with an underscore (`"API_TOKEN"`; base32
-/// has none), a path, a lowercase file name (`"cfg.txt"`), or a prompt that ends in
-/// `:` or `?` with no digit. Anything else, `"hunter2"` or `"opaque-private-value"`,
-/// can be the credential.
-fn names_a_source(literal: &str) -> bool {
+/// (#1251), and a callee that reads from there: an environment variable name with an
+/// underscore (`"API_TOKEN"`; base32 has none) under `environ`, `getenv` or `get`; a
+/// path or lowercase file name (`"cfg.txt"`) under `open`, `read`, `load`, `file` or
+/// `path`; a prompt ending in `:` or `?` with no digit under `input`, `prompt`, `ask`
+/// or `getpass`. `str("summer.txt")` and `"hunter2"` anywhere can be the credential.
+fn names_a_source(callee: &str, literal: &str) -> bool {
+    let reads = |verbs: &[&str]| verbs.iter().any(|w| callee.contains(w));
     let v = literal.trim();
     let env_name = v.contains('_')
         && v.starts_with(|c: char| c.is_ascii_uppercase())
@@ -957,9 +959,9 @@ fn names_a_source(literal: &str) -> bool {
             .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
         && v.split('_')
             .all(|seg| !seg.is_empty() && seg.chars().any(|c| c.is_ascii_uppercase()));
-    let file_name = v.len() <= 64
+    let file_name = v.len() <= MAX_SOURCE_FILE_NAME
         && v.rsplit_once('.').is_some_and(|(stem, ext)| {
-            (1..=4).contains(&ext.len())
+            (1..=MAX_FILE_EXTENSION).contains(&ext.len())
                 && ext.chars().all(|c| c.is_ascii_lowercase())
                 && stem.chars().all(|c| {
                     c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-' | '.')
@@ -969,7 +971,9 @@ fn names_a_source(literal: &str) -> bool {
         && v.chars().any(|c| c.is_ascii_alphabetic())
         && v.chars()
             .all(|c| c.is_ascii_alphabetic() || matches!(c, ' ' | ':' | '?' | '-' | '\'' | '.'));
-    env_name || file_name || prompt || is_a_path_shape(v)
+    (env_name && reads(&["env", "get"]))
+        || ((file_name || is_a_path_shape(v)) && reads(&["open", "read", "load", "file", "path"]))
+        || (prompt && reads(&["input", "prompt", "ask", "getpass"]))
 }
 
 /// A shell expansion names a value instead of holding one, so it applies to
@@ -1018,20 +1022,35 @@ fn references_instead_of_holding(value: &str) -> bool {
     // source (#1251).
     let mut depth = 0usize;
     let mut args = String::new();
+    // The name right before each open bracket: what reads the quoted argument.
+    let mut word = String::new();
+    let mut callees: Vec<String> = Vec::new();
     let mut chars = v.chars();
     while let Some(c) = chars.next() {
         if depth > 0 && !matches!(c, '"' | '\'' | '`') {
             args.push(c);
         }
+        if c.is_ascii_alphanumeric() || c == '_' {
+            word.push(c.to_ascii_lowercase());
+        } else if !matches!(c, '(' | '[') {
+            word.clear();
+        }
         match c {
             '"' | '\'' | '`' => {
                 let literal: String = chars.by_ref().take_while(|&q| q != c).collect();
-                if depth == 0 || !names_a_source(&literal) {
+                let callee = callees.last().map(String::as_str).unwrap_or_default();
+                if depth == 0 || !names_a_source(callee, &literal) {
                     return false;
                 }
             }
-            '(' | '[' => depth += 1,
-            ')' | ']' => depth = depth.saturating_sub(1),
+            '(' | '[' => {
+                depth += 1;
+                callees.push(std::mem::take(&mut word));
+            }
+            ')' | ']' => {
+                depth = depth.saturating_sub(1);
+                callees.pop();
+            }
             _ if depth == 0
                 && !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '[' | ']' | ':')) =>
             {
@@ -3050,6 +3069,10 @@ mod tests {
             ("token", r#" decrypt("opaque-private-value")"#),
             ("token", r#" cfg["token"]"#),
             ("token", r#" f("cfg.txt") "sk-ant-real""#),
+            // A file-shaped password under a call that reads nothing (#1269 review).
+            ("password", r#" str("summer.txt")"#),
+            ("token", r#" wrap("API_TOKEN")"#),
+            ("password", r#" str("password: ")"#),
         ] {
             assert!(
                 redact_assignment(key, value).is_some(),

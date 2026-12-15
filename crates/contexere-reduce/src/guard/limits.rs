@@ -16,6 +16,10 @@ pub const MIN_PLACEHOLDER_RUN: usize = 3;
 
 /// A URL path segment longer than this may be a webhook's secret, so the URL stays hidden (#1262).
 pub const MAX_ENDPOINT_SEGMENT: usize = 12;
+/// Longest quoted file name taken as where a key is read from, not the key (#1251).
+pub const MAX_SOURCE_FILE_NAME: usize = 64;
+/// Longest extension of that file name: `txt`, `json`, `toml` fit; `battery` does not.
+pub const MAX_FILE_EXTENSION: usize = 4;
 
 /// How long `exec` waits for stderr after the command exits: a background process
 /// can hold it open long after the command is done (#1037 review).
