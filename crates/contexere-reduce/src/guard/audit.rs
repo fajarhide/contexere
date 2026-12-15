@@ -140,8 +140,8 @@ mod tests {
         let dir = tempfile::tempdir().expect("make a temp dir");
         let p = dir.path().join("audit.jsonl");
         std::fs::write(&p, "old\n").expect("seed the log");
-        // Two non-empty directories: renaming `.1` onto `.2` fails.
-        for n in ["1", "2"] {
+        // Two non-empty directories: renaming `.2` onto `.3` fails.
+        for n in ["2", "3"] {
             std::fs::create_dir_all(dir.path().join(format!("audit.jsonl.{n}")).join("x"))
                 .expect("block the rotation");
         }
