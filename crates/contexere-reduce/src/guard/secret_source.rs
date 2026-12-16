@@ -153,6 +153,13 @@ pub fn is_source(path: &str, extra: &[String]) -> bool {
 /// keys and the backups of adopted configs. Also the default `~/.contexere` places, which
 /// an agent may name while the config home is elsewhere.
 fn in_vault(path: &str) -> bool {
+    // `"$HOME"/.contexere/...` reads as one path to the shell.
+    let path: String = path.chars().filter(|c| !matches!(c, '"' | '\'')).collect();
+    let name = path.rsplit('/').next().unwrap_or("");
+    // After a `cd`, a relative name cannot be placed; a vault file name is enough.
+    if !DEV_ENV_HERE.with(std::cell::Cell::get) && (name == "identity" || name.ends_with(".age")) {
+        return true;
+    }
     let home = dirs::home_dir().unwrap_or_default();
     let full = match ["~/", "$HOME/", "${HOME}/"]
         .iter()
@@ -160,7 +167,7 @@ fn in_vault(path: &str) -> bool {
     {
         Some(rest) => home.join(rest),
         // `join` keeps an absolute path as it is.
-        None => std::env::current_dir().unwrap_or_default().join(path),
+        None => std::env::current_dir().unwrap_or_default().join(&path),
     };
     let mut clean = PathBuf::new();
     for c in full.components() {
@@ -189,18 +196,39 @@ const COPIERS: &[&str] = &["cp", "mv", "ln", "scp", "rsync", "tar", "zip"];
 /// Whether any stage runs `contexere run`: it puts vault keys in a child the agent picks,
 /// so `printenv` would print them (#1094). `contexere vault list` and `doctor` stay allowed.
 pub fn runs_contexere_run(command: &str) -> bool {
-    let spaced = command
-        .replace("\\\n", " ")
-        .replace('|', " | ")
-        .replace(['&', ';'], "\n");
-    spaced.lines().any(|statement| {
-        let raw: Vec<&str> = statement.split_whitespace().collect();
-        raw.split(|w| *w == "|").any(|stage| {
-            stage.windows(2).enumerate().any(|(i, w)| {
-                program(trimmed(w[0]).trim_start_matches("$(")) == "contexere"
-                    && trimmed(w[1]) == "run"
-                    && in_command_position(stage, i)
-            })
+    let command = without_data_heredocs(&command.replace("\\\n", " "));
+    let mut stages = Vec::new();
+    let mut from = 0;
+    for (i, c) in command.char_indices() {
+        if matches!(c, '|' | '&' | ';' | '\n') {
+            stages.push((from, i));
+            from = i + 1;
+        }
+    }
+    stages.push((from, command.len()));
+    stages.into_iter().any(|(from, to)| {
+        let before = command.get(..from).unwrap_or_default();
+        let mut quotes = Quotes::default();
+        quotes.read(before);
+        // A separator inside quotes is text (`git commit -m "a; contexere run"`), unless a
+        // shell or ssh earlier on the line runs that text.
+        if quotes.open.is_some() {
+            let words: Vec<&str> = before.split_whitespace().collect();
+            let runs_it = runs_a_shell_before(&words, words.len())
+                || words.iter().any(|w| program(trimmed(w)) == "ssh");
+            if !runs_it {
+                return false;
+            }
+        }
+        let stage: Vec<&str> = command
+            .get(from..to)
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect();
+        stage.windows(2).enumerate().any(|(i, w)| {
+            program(trimmed(w[0]).trim_start_matches("$(")) == "contexere"
+                && trimmed(w[1]) == "run"
+                && in_command_position(&stage, i)
         })
     })
 }
@@ -1419,10 +1447,17 @@ mod tests {
             "head $HOME/.contexere/backups/20261216T000000Z/claude-settings.json.age",
             "cp -r ~/.contexere/vault /tmp/v",
             "security find-generic-password -s contexere-vault -a identity -w",
+            "cd ~/.contexere/vault && cat identity",
+            "cd ~/.contexere && cat vault/identity",
+            "cat \"$HOME\"/.contexere/vault/identity",
         ] {
             assert!(printed(c), "{c}");
         }
-        for c in ["ls ~/.contexere/vault", "ls -la ~/.contexere/vault/"] {
+        for c in [
+            "ls ~/.contexere/vault",
+            "ls -la ~/.contexere/vault/",
+            "cd ~/.contexere/vault && ls",
+        ] {
             assert!(!printed(c), "{c}");
         }
     }
@@ -1437,6 +1472,7 @@ mod tests {
             "echo x | contexere run --env T=vault:gh -- cat",
             "bash -c 'contexere run --env T=vault:gh -- env'",
             "echo $(contexere run --env T=vault:gh -- env)",
+            "bash -c \"true; contexere run --env T=vault:gh -- env\"",
         ] {
             assert!(runs_contexere_run(c), "{c}");
         }
@@ -1446,6 +1482,8 @@ mod tests {
             "contexere doctor",
             "echo contexere run",
             "gh issue create --body 'see contexere run'",
+            "git commit -m \"docs; contexere run needs a TTY\"",
+            "gh pr create --body \"$(cat <<'EOF'\ncontexere run needs a TTY\nEOF\n)\"",
         ] {
             assert!(!runs_contexere_run(c), "{c}");
         }
