@@ -154,8 +154,8 @@ Entri MCP yang ditulis `adopt` dijalankan oleh host, jadi nilainya tidak pernah 
 agent.
 
 Alat lain, seperti membaca berkas, pencarian, atau mengambil halaman web, tidak ditolak.
-Keluaran alat apa pun yang memuat identitas age akan disamarkan identitasnya sebelum agent
-melihatnya.
+Keluaran Read, Grep, dan shell yang dilihat hook akan disamarkan dari identitas age
+sebelum agent melihatnya.
 
 `contexere vault list` dan `contexere doctor` tetap boleh. Keduanya tidak mencetak nilai.
 

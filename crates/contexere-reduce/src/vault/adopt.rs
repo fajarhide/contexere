@@ -336,6 +336,8 @@ fn exe_for_entries(path: Option<&std::ffi::OsStr>, current: &Path) -> PathBuf {
     let real = std::fs::canonicalize(current).ok();
     path.into_iter()
         .flat_map(std::env::split_paths)
+        // A relative entry would put a bare `contexere` into a host config.
+        .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(&name))
         .find(|c| real.is_some() && std::fs::canonicalize(c).ok() == real)
         .unwrap_or_else(|| current.to_path_buf())
@@ -541,6 +543,14 @@ mod tests {
         let without = std::env::join_paths([&other]).expect("path");
         assert_eq!(exe_for_entries(Some(&without), &real), real);
         assert_eq!(exe_for_entries(None, &real), real);
+        // The relative entry resolves to a real match from this cwd, yet must be skipped.
+        let up = "../".repeat(std::env::current_dir().expect("cwd").components().count());
+        let relative = std::env::join_paths([format!(
+            "{up}{}",
+            bin.to_string_lossy().trim_start_matches('/')
+        )])
+        .expect("path");
+        assert_eq!(exe_for_entries(Some(&relative), &real), real);
     }
 
     #[test]

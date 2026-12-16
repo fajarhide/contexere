@@ -288,7 +288,7 @@ thread_local! {
 /// Runs `f` with relative paths resolved against the payload's `cwd`, since an earlier
 /// call's `cd` moved the agent's shell and not the hook process (#1094).
 pub fn with_cwd<T>(cwd: Option<&str>, f: impl FnOnce() -> T) -> T {
-    PAYLOAD_CWD.with(|c| *c.borrow_mut() = cwd.map(PathBuf::from));
+    PAYLOAD_CWD.with(|c| *c.borrow_mut() = cwd.filter(|d| !d.is_empty()).map(PathBuf::from));
     let out = f();
     PAYLOAD_CWD.with(|c| *c.borrow_mut() = None);
     out

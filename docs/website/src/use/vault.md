@@ -151,8 +151,8 @@ calls `contexere run`, from a shell or from Contexere's MCP run tool, because th
 a key into a process the agent controls and any command could print it. An MCP entry that
 `adopt` wrote is started by the host, so the value never reaches the agent.
 
-Other tools, such as a file read, a search or a web fetch, are not refused. Any tool output
-that carries an age identity has the identity masked before the agent sees it.
+Other tools, such as a file read, a search or a web fetch, are not refused. Read, Grep and shell output
+that the hook sees has an age identity masked before the agent sees it.
 
 `contexere vault list` and `contexere doctor` stay allowed. They print no values.
 
