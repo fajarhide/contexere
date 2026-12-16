@@ -200,6 +200,10 @@ const COPIERS: &[&str] = &["cp", "mv", "ln", "scp", "rsync", "tar", "zip"];
 /// Whether any stage runs `contexere run`: it puts vault keys in a child the agent picks,
 /// so `printenv` would print them (#1094). `contexere vault list` and `doctor` stay allowed.
 pub fn runs_contexere_run(command: &str) -> bool {
+    // Every Bash and MCP run call comes through here.
+    if !command.contains("contexere") {
+        return false;
+    }
     let command = without_data_heredocs(&command.replace("\\\n", " "));
     let mut stages = Vec::new();
     let mut from = 0;
@@ -210,17 +214,25 @@ pub fn runs_contexere_run(command: &str) -> bool {
         }
     }
     stages.push((from, command.len()));
+    // One pass: the quote state and the first shell or ssh word carry forward.
+    let base = command.as_ptr() as usize;
+    let words: Vec<(usize, &str)> = command
+        .split_whitespace()
+        .map(|w| (w.as_ptr() as usize - base, w))
+        .collect();
+    let plain: Vec<&str> = words.iter().map(|(_, w)| *w).collect();
+    let ssh = plain.iter().position(|w| program(trimmed(w)) == "ssh");
+    let runner = first_shell(&plain).into_iter().chain(ssh).min();
+    let mut quotes = Quotes::default();
+    let mut read_to = 0;
     stages.into_iter().any(|(from, to)| {
-        let before = command.get(..from).unwrap_or_default();
-        let mut quotes = Quotes::default();
-        quotes.read(before);
+        quotes.read(command.get(read_to..from).unwrap_or_default());
+        read_to = from;
         // A separator inside quotes is text (`git commit -m "a; contexere run"`), unless a
         // shell or ssh earlier on the line runs that text.
         if quotes.open.is_some() {
-            let words: Vec<&str> = before.split_whitespace().collect();
-            let runs_it = runs_a_shell_before(&words, words.len())
-                || words.iter().any(|w| program(trimmed(w)) == "ssh");
-            if !runs_it {
+            let before = words.partition_point(|(at, _)| *at < from);
+            if !runner.is_some_and(|k| k < before) {
                 return false;
             }
         }
@@ -863,8 +875,13 @@ fn after_wrappers(before: &[&str]) -> bool {
 /// (`printf '%s' bash -c x`) is refused too. One pass over the quote state, never
 /// recursive: a recursive version took 466 s on 26 repeated names.
 fn runs_a_shell_before(stage: &[&str], end: usize) -> bool {
+    first_shell(stage).is_some_and(|k| k < end)
+}
+
+/// The index of the first unquoted shell word, as `runs_a_shell_before` reads it.
+fn first_shell(stage: &[&str]) -> Option<usize> {
     let mut quotes = Quotes::default();
-    stage.iter().take(end).any(|w| {
+    stage.iter().position(|w| {
         let lead: String = w.chars().take_while(|c| "\"'$(`".contains(*c)).collect();
         let (mut at_name, mut after) = (quotes.clone(), quotes.clone());
         at_name.read(&lead);
@@ -1672,6 +1689,22 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    /// A long script is checked in linear time, with and without the name in it (#1094).
+    #[test]
+    fn checks_a_long_script_for_contexere_run_in_linear_time() {
+        for word in ["print", "contexere"] {
+            let body = format!("x = 1; {word}(x)\n").repeat(2000);
+            let command = format!("python3 -c \"{body}\"");
+            let start = std::time::Instant::now();
+            assert!(!runs_contexere_run(&command));
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(1),
+                "{:?}",
+                start.elapsed()
+            );
+        }
     }
 
     /// A heredoc inside a double-quoted substitution is text (#1151).
