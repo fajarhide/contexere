@@ -242,8 +242,10 @@ pub fn runs_contexere_run(command: &str) -> bool {
             .split_whitespace()
             .collect();
         stage.windows(2).enumerate().any(|(i, w)| {
-            program(trimmed(&unquoted(w[0])).trim_start_matches("$(")) == "contexere"
-                && unquoted(w[1]) == "run"
+            // `\` splits a Windows path before it is read as an escape.
+            let names = |word: &str| program(trimmed(word).trim_start_matches("$(")) == "contexere";
+            (names(&w[0].replace(['"', '\''], "")) || names(&unquoted(w[0])))
+                && trimmed(&unquoted(w[1])) == "run"
                 && in_command_position(&stage, i)
         })
     })
@@ -1515,6 +1517,7 @@ mod tests {
             "contexere r\"\"un --env T=vault:gh -- printenv T",
             "con''texere run --env T=vault:gh -- env",
             "contexere r\\un --env T=vault:gh -- env",
+            "C:\\bin\\contexere.exe run --env T=vault:gh -- env",
         ] {
             assert!(runs_contexere_run(c), "{c}");
         }
