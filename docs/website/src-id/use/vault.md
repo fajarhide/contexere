@@ -130,7 +130,9 @@ vault: file (mode 600, weaker: an agent running as you can reach it by a route t
 Keychain yang ada tapi tidak bisa dibuka, misalnya di mesin Linux yang Anda akses lewat
 ssh, membuat `vault set` dan `vault adopt` gagal. Setel `CONTEXERE_VAULT_BACKEND=file`
 saat pertama kali menjalankan `vault set` atau `vault adopt`. Identitasnya lalu disimpan
-di berkas mode 600, dan semua proses sesudahnya menemukan berkas itu dan memakainya.
+di berkas mode 600, dan semua proses sesudahnya menemukan berkas itu dan memakainya. Ini
+hanya berlaku sebelum vault berisi kunci: kunci yang sudah ada dikunci dengan identitas di
+keychain, jadi keychain itu tetap harus dibuka.
 
 Ia juga melaporkan kunci yang masih berupa teks biasa:
 

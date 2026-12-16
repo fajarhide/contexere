@@ -206,8 +206,9 @@ fn keyring_error(e: keyring::Error) -> anyhow::Error {
         keyring::Error::BadEncoding(_) => anyhow!("keychain: the vault identity is not UTF-8"),
         e if no_backend(&e) => anyhow!("keychain: {e}"),
         e => anyhow!(
-            "keychain: {e}. If the keychain cannot be unlocked here (over ssh, for example), \
-             set CONTEXERE_VAULT_BACKEND=file to keep the vault identity in a mode 600 file"
+            "keychain: {e}. If the keychain cannot be unlocked here (over ssh, for example) \
+             and the vault holds no keys yet, set CONTEXERE_VAULT_BACKEND=file to keep the \
+             vault identity in a mode 600 file. Keys already in the vault need this keychain unlocked"
         ),
     }
 }
@@ -337,6 +338,7 @@ mod tests {
         let msg = keyring_error(e).to_string();
         assert!(msg.contains("CONTEXERE_VAULT_BACKEND=file"), "{msg}");
         assert!(msg.contains("mode 600 file"), "{msg}");
+        assert!(msg.contains("holds no keys yet"), "{msg}");
     }
 
     #[test]

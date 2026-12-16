@@ -23,7 +23,7 @@ shell. Identical output with and without it means Contexere was not involved.
 | `CONTEXERE_DATA_HOME` | Data directory, likewise |
 | `CONTEXERE_DB_PATH` | Path to the SQLite database |
 | `CONTEXERE_TRANSCRIPT_DIR` | Where session transcripts are written |
-| `CONTEXERE_VAULT_BACKEND=file` | Keeps the vault identity in a mode 600 file instead of the OS keychain. Use it where the keychain cannot be unlocked, for example over ssh. Needed once: a process that finds the file uses it. |
+| `CONTEXERE_VAULT_BACKEND=file` | Keeps the vault identity in a mode 600 file instead of the OS keychain. Use it where the keychain cannot be unlocked, for example over ssh. Set it before the vault holds keys; needed once, since a process that finds the file uses it. |
 
 `CONTEXERE_DB_PATH` earns its own note. Point it at a scratch file whenever you are probing
 Contexere's behaviour by hand:
