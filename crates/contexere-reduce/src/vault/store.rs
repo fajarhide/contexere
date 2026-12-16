@@ -44,13 +44,8 @@ pub fn list() -> Result<Vec<KeyRow>> {
     list_in(&vault_dir())
 }
 
-pub(crate) fn get(name: &str) -> Result<String> {
-    get_in(&vault_dir(), name)
-}
-
-/// Whether a key's file exists, without touching the identity.
-pub(crate) fn has(name: &str) -> bool {
-    valid_name(name) && key_path(&vault_dir(), name).is_file()
+pub(crate) fn get_all(names: &[&str]) -> Result<Vec<String>> {
+    get_all_in(&vault_dir(), names)
 }
 
 pub fn find_by_value(value: &str) -> Result<Option<String>> {
@@ -149,11 +144,27 @@ pub fn list_in(root: &Path) -> Result<Vec<KeyRow>> {
     Ok(read_index(root)?.into_values().collect())
 }
 
-pub(crate) fn get_in(root: &Path, name: &str) -> Result<String> {
-    check_name(name)?;
-    let ciphertext = read_key(root, name)?;
-    let (id, _) = load_in(root)?;
-    decrypt(&id, name, &ciphertext)
+/// Every file is read before the identity is loaded, and the identity is loaded
+/// once: a missing key fails without touching the keychain, and N keys cost one
+/// keychain access, not N prompts.
+pub(crate) fn get_all_in(root: &Path, names: &[&str]) -> Result<Vec<String>> {
+    for name in names {
+        check_name(name)?;
+    }
+    let ciphertexts = names
+        .iter()
+        .map(|name| read_key(root, name))
+        .collect::<Result<Vec<_>>>()?;
+    #[cfg(test)]
+    tests::LOADS.with(|n| n.set(n.get() + 1));
+    // The load error is dropped: it can name keychain internals or paths.
+    let (id, _) =
+        load_in(root).map_err(|_| anyhow!("the vault cannot be unlocked on this machine"))?;
+    names
+        .iter()
+        .zip(ciphertexts)
+        .map(|(name, ciphertext)| decrypt(&id, name, &ciphertext))
+        .collect()
 }
 
 /// A key that cannot be read or decrypted (corrupt, or encrypted to another
@@ -296,6 +307,15 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
+    thread_local! {
+        /// Identity loads by `get_all_in` on this test's thread.
+        pub(super) static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn get_in(root: &Path, name: &str) -> Result<String> {
+        get_all_in(root, &[name]).map(|mut v| v.remove(0))
+    }
+
     fn vault() -> (tempfile::TempDir, PathBuf) {
         let home = tempfile::tempdir().unwrap();
         let root = home.path().join("vault");
@@ -401,6 +421,23 @@ mod tests {
         assert_eq!(row.used_by, vec!["x".to_string(), "y".to_string()]);
         set_in(&root, "a", "new", Some("second"), &[]).unwrap();
         assert_eq!(list_in(&root).unwrap()[0].note, "second");
+    }
+
+    #[test]
+    fn get_all_loads_the_identity_once() {
+        let (_home, root) = vault();
+        for (name, value) in [("a", "va"), ("b", "vb"), ("c", "vc")] {
+            set_in(&root, name, value, None, &[]).unwrap();
+        }
+        LOADS.with(|n| n.set(0));
+        let values = get_all_in(&root, &["a", "b", "c"]).unwrap();
+        assert!(values == ["va", "vb", "vc"], "value mismatch");
+        assert_eq!(LOADS.with(|n| n.get()), 1);
+        // A missing key fails before any load, naming the key.
+        LOADS.with(|n| n.set(0));
+        let err = get_all_in(&root, &["a", "nope"]).unwrap_err().to_string();
+        assert!(err.contains("nope"), "{err}");
+        assert_eq!(LOADS.with(|n| n.get()), 0);
     }
 
     #[test]

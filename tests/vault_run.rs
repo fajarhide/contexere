@@ -125,6 +125,34 @@ fn locked_vault_fails_before_child() {
 }
 
 #[test]
+fn missing_key_is_found_before_the_vault_is_unlocked() {
+    let home = home_with_gh();
+    std::fs::remove_file(home.path().join("config/vault/identity")).unwrap();
+    let out = contexere(
+        home.path(),
+        &[
+            "run",
+            "--env",
+            "T=vault:gh",
+            "--env",
+            "U=vault:nope",
+            "--",
+            "sh",
+            "-c",
+            "touch ran",
+        ],
+        "",
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("nope"),
+        "the identity was touched first"
+    );
+    assert!(!home.path().join("ran").exists(), "the child ran");
+    assert_quiet(&out);
+}
+
+#[test]
 fn args_after_dashdash_are_verbatim() {
     let home = home_with_gh();
     let out = contexere(
@@ -166,6 +194,17 @@ fn no_dashdash_is_an_error() {
         vec!["run", "--env", &bad_name, "--", "sh", "-c", "touch ran"],
         vec!["run", "--env", &bad_key, "--", "sh", "-c", "touch ran"],
         vec!["run", pasted, "--", "sh", "-c", "touch ran"],
+        vec![
+            "run",
+            "--env",
+            "T=vault:gh",
+            "--env",
+            "T=vault:gh",
+            "--",
+            "sh",
+            "-c",
+            "touch ran",
+        ],
     ];
     for args in cases {
         let out = contexere(home.path(), &args, "");

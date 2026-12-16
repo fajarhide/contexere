@@ -380,6 +380,8 @@ fn every_advertised_command_routes() {
         "engram",
         "query",
         "version",
+        "vault",
+        "run",
     ] {
         assert!(help.contains(name), "help does not list `{name}`");
 

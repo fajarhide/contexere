@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::process::Command;
 
-use crate::vault::{self, store};
+use crate::vault::store;
 
 const USAGE: &str =
     "USAGE:\n  contexere run --env NAME=vault:<key> [--env ...] -- <command> [args...]";
@@ -32,27 +32,22 @@ pub fn run(args: &[String]) -> i32 {
     };
 
     // Every key is decrypted before anything starts: a run fails whole or not at all.
-    let mut pairs = Vec::with_capacity(envs.len());
-    for (name, key) in &envs {
-        match store::get(key) {
-            Ok(value) => pairs.push((*name, value)),
-            Err(e) => {
-                if store::has(key) && vault::load().is_err() {
-                    eprintln!("contexere run: the vault cannot be unlocked on this machine");
-                } else {
-                    eprintln!("contexere run: {e}");
-                }
-                return 1;
-            }
+    let keys: Vec<&str> = envs.iter().map(|(_, key)| *key).collect();
+    let values = match store::get_all(&keys) {
+        Ok(values) => values,
+        Err(e) => {
+            eprintln!("contexere run: {e}");
+            return 1;
         }
-    }
+    };
+    let pairs = envs.iter().map(|(name, _)| *name).zip(values);
 
     let program = &command[0];
     let file_name = std::path::Path::new(program)
         .file_name()
         .map_or_else(|| program.clone(), |f| f.to_string_lossy().into_owned());
-    let keys: BTreeSet<&str> = envs.iter().map(|(_, key)| *key).collect();
-    for key in keys {
+    // Recorded before exec, so a program that then fails to start (127) still counts.
+    for key in keys.into_iter().collect::<BTreeSet<_>>() {
         store::record_use(key, &file_name);
     }
 
@@ -102,7 +97,11 @@ fn parse(rest: &[String]) -> Result<Parsed<'_>, &'static str> {
                 .ok_or("unexpected argument before `--`")?,
             None => return Err("unexpected argument before `--`"),
         };
-        envs.push(env_spec(spec)?);
+        let (name, key) = env_spec(spec)?;
+        if envs.iter().any(|(n, _)| *n == name) {
+            return Err("each NAME may be given only once");
+        }
+        envs.push((name, key));
     }
     if envs.is_empty() {
         return Err("at least one `--env NAME=vault:<key>` is required");
