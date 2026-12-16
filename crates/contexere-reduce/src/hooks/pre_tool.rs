@@ -335,18 +335,23 @@ mod tests {
         assert!(reply.contains("deny"), "{reply}");
 
         // An empty cwd falls back to the hook's own directory, not to a bare relative path.
-        let up = "../".repeat(std::env::current_dir().expect("cwd").components().count());
-        let vault = crate::vault::vault_dir();
-        let cmd = format!(
-            "cat {up}{}/identity",
-            vault.to_string_lossy().trim_start_matches('/')
-        );
-        let payload = serde_json::json!({
-            "tool_name": "Bash", "cwd": "", "tool_input": {"command": cmd},
-        })
-        .to_string();
-        let reply = process_payload_at(&payload, &log).expect("a denial");
-        assert!(reply.contains("deny"), "{reply}");
+        // Unix only: on Windows CI the checkout and the home sit on different drives, and
+        // no relative path crosses a drive.
+        #[cfg(unix)]
+        {
+            let up = "../".repeat(std::env::current_dir().expect("cwd").components().count());
+            let vault = crate::vault::vault_dir();
+            let cmd = format!(
+                "cat {up}{}/identity",
+                vault.to_string_lossy().trim_start_matches('/')
+            );
+            let payload = serde_json::json!({
+                "tool_name": "Bash", "cwd": "", "tool_input": {"command": cmd},
+            })
+            .to_string();
+            let reply = process_payload_at(&payload, &log).expect("a denial");
+            assert!(reply.contains("deny"), "{reply}");
+        }
     }
 
     #[test]
