@@ -199,11 +199,16 @@ fn keychain_get() -> Result<Option<Identity>> {
     }
 }
 
-/// BadEncoding carries the stored bytes, so it is replaced rather than wrapped.
+/// BadEncoding carries the stored bytes, so it is replaced rather than wrapped. A
+/// keychain that is there but refuses (locked, as over ssh) gets the way around it.
 fn keyring_error(e: keyring::Error) -> anyhow::Error {
     match e {
         keyring::Error::BadEncoding(_) => anyhow!("keychain: the vault identity is not UTF-8"),
-        e => anyhow!("keychain: {e}"),
+        e if no_backend(&e) => anyhow!("keychain: {e}"),
+        e => anyhow!(
+            "keychain: {e}. If the keychain cannot be unlocked here (over ssh, for example), \
+             set CONTEXERE_VAULT_BACKEND=file to keep the vault identity in a mode 600 file"
+        ),
     }
 }
 
@@ -324,6 +329,14 @@ mod tests {
         std::fs::write(root.join("github.age"), b"ciphertext").unwrap();
         assert!(load_or_create_in(&root).is_err());
         assert!(!root.join("identity").exists());
+    }
+
+    #[test]
+    fn a_refusing_keychain_names_the_file_backend() {
+        let e = keyring::Error::PlatformFailure(Box::new(std::io::Error::other("locked")));
+        let msg = keyring_error(e).to_string();
+        assert!(msg.contains("CONTEXERE_VAULT_BACKEND=file"), "{msg}");
+        assert!(msg.contains("mode 600 file"), "{msg}");
     }
 
     #[test]

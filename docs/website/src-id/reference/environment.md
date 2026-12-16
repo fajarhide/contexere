@@ -25,6 +25,7 @@ tanpa variabel itu berarti Contexere tidak terlibat.
 | `CONTEXERE_DATA_HOME` | Direktori data, begitu juga |
 | `CONTEXERE_DB_PATH` | Jalur ke basis data SQLite |
 | `CONTEXERE_TRANSCRIPT_DIR` | Tempat transkrip sesi ditulis |
+| `CONTEXERE_VAULT_BACKEND=file` | Menyimpan identitas vault di berkas mode 600, bukan di keychain sistem. Pakai ini kalau keychain tidak bisa dibuka, misalnya lewat ssh. Cukup sekali: proses yang menemukan berkas itu akan memakainya. |
 
 `CONTEXERE_DB_PATH` pantas mendapat catatan sendiri. Arahkan ia ke berkas coretan
 setiap kali Anda menyelidiki perilaku Contexere dengan tangan:

@@ -127,6 +127,11 @@ vault: keychain
 vault: file (mode 600, weaker: an agent running as you can reach it by a route the guard does not know)
 ```
 
+Keychain yang ada tapi tidak bisa dibuka, misalnya di mesin Linux yang Anda akses lewat
+ssh, membuat `vault set` dan `vault adopt` gagal. Setel `CONTEXERE_VAULT_BACKEND=file`
+saat pertama kali menjalankan `vault set` atau `vault adopt`. Identitasnya lalu disimpan
+di berkas mode 600, dan semua proses sesudahnya menemukan berkas itu dan memakainya.
+
 Ia juga melaporkan kunci yang masih berupa teks biasa:
 
 ```

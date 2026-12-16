@@ -126,6 +126,11 @@ vault: keychain
 vault: file (mode 600, weaker: an agent running as you can reach it by a route the guard does not know)
 ```
 
+A keychain that is there but cannot be unlocked, as on a Linux machine you reach over ssh,
+makes `vault set` and `vault adopt` fail. Set `CONTEXERE_VAULT_BACKEND=file` for the first
+`vault set` or `vault adopt`. The identity then goes to the mode 600 file, and every later
+process finds that file and uses it.
+
 It also reports the keys still in plain text:
 
 ```
