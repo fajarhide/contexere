@@ -78,16 +78,17 @@ update_cask() {
 echo "Updating contexere.rb..."
 
 # Use awk to find the url line and replace the sha256 line immediately following it
-# The desktop url is matched first: it also names aarch64-apple-darwin, and it carries a
-# literal version because a resource cannot read the formula's.
+# The desktop url is matched first: it also names aarch64-apple-darwin. It is rewritten
+# whole, since a resource cannot read the formula's version and a prerelease suffix
+# (0.9.5-rc.1) must not survive into the next stable url.
 awk -v mac_arm="$SHA_AARCH64_MACOS" \
     -v mac_intel="$SHA_X86_MACOS" \
     -v lin_arm="$SHA_AARCH64_LINUX" \
     -v lin_intel="$SHA_X86_LINUX" \
     -v app="$SHA_APP" \
-    -v ver="$VERSION" \
+    -v app_url="${BASE_URL}/${APP_TGZ}" \
     '
-    /contexere-desktop-v.*\.app\.tar\.gz/ { gsub(/v[0-9][0-9.]*[0-9]/, "v" ver); print; getline; sub(/sha256 ".*"/, "sha256 \"" app "\""); print; next }
+    /contexere-desktop-v.*\.app\.tar\.gz/ { match($0, /^ */); print substr($0, 1, RLENGTH) "url \"" app_url "\""; getline; sub(/sha256 ".*"/, "sha256 \"" app "\""); print; next }
     /aarch64-apple-darwin/ { print; getline; sub(/sha256 ".*"/, "sha256 \"" mac_arm "\""); print; next }
     /x86_64-apple-darwin/ { print; getline; sub(/sha256 ".*"/, "sha256 \"" mac_intel "\""); print; next }
     /aarch64-unknown-linux-musl/ { print; getline; sub(/sha256 ".*"/, "sha256 \"" lin_arm "\""); print; next }

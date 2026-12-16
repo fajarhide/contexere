@@ -101,5 +101,15 @@ sed -i.bak '/\.app\.tar\.gz$/d' "$T/e/SHA256SUMS"
 [ "$(run "$T/e")" != 0 ] || fail "missing app tarball: script succeeded"
 [ "$(git -C "$T/e/homebrew-tap" rev-list --count HEAD)" = 1 ] || fail "missing app tarball: tap committed"
 
+# 6. A prerelease, then the stable release: the app url follows each one whole (#1285).
+setup "$T/f"
+for v in 9.9.9-rc.1 9.9.9-rc.1 9.9.9; do
+    sed "s/v$V-/v$v-/" "$T/f/SHA256SUMS" > "$T/f/SUMS.$v"
+    (cd "$T/f/omni" && env -u TAP_ROOT SUMS_FILE="$T/f/SUMS.$v" bash "$SCRIPT" "v$v" > "$T/f/out.log" 2>&1) \
+        || { fail "prerelease $v: script failed"; cat "$T/f/out.log"; }
+    want="url \"https://github.com/fajarhide/contexere/releases/download/v$v/contexere-desktop-v$v-aarch64-apple-darwin.app.tar.gz\""
+    grep -qF "$want" "$T/f/homebrew-tap/Formula/contexere.rb" || fail "prerelease $v: app url is not $want"
+done
+
 [ "$FAIL" = 0 ] && echo "release_sha_test: all passed"
 exit "$FAIL"
