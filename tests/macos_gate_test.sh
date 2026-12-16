@@ -3,6 +3,8 @@
 # It may skip a macOS job only when every check agrees; anything else runs the job.
 set -uo pipefail
 
+command -v jq >/dev/null || { echo "macos gate test needs jq: brew install jq, or apt install jq"; exit 1; }
+
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SCRIPT="$ROOT/scripts/macos_already_passed.sh"
 BIN=$(mktemp -d)

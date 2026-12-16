@@ -48,7 +48,8 @@ The toolchain is pinned in `rust-toolchain.toml`. `rustup` reads it automaticall
 `cargo` installed from Homebrew or a distro package ignores it and will drift from CI,
 so run `source "$HOME/.cargo/env"` first if you have both.
 
-`cargo install cargo-insta` for snapshot review.
+`cargo install cargo-insta` for snapshot review. `make ci` also needs `jq` on `PATH`
+(`brew install jq` or `apt install jq`) for `tests/macos_gate_test.sh`.
 
 **Set `CONTEXERE_DB_PATH` before running tests.** Parallel tests competing for
 `~/.contexere/contexere.db` cause SQLite locks: 79 seconds green against an isolated database,
