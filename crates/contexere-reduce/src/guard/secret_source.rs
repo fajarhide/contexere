@@ -167,7 +167,11 @@ fn in_vault(path: &str) -> bool {
     {
         Some(rest) => home.join(rest),
         // `join` keeps an absolute path as it is.
-        None => std::env::current_dir().unwrap_or_default().join(&path),
+        None => PAYLOAD_CWD
+            .with(|c| c.borrow().clone())
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default()
+            .join(&path),
     };
     let mut clean = PathBuf::new();
     for c in full.components() {
@@ -265,6 +269,17 @@ pub fn dev_env_paths() -> Vec<String> {
 thread_local! {
     /// Off while checking a command that reads somewhere other than this directory.
     static DEV_ENV_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// The directory the host runs the command in, which is not the hook's own.
+    static PAYLOAD_CWD: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with relative paths resolved against the payload's `cwd`, since an earlier
+/// call's `cd` moved the agent's shell and not the hook process (#1094).
+pub fn with_cwd<T>(cwd: Option<&str>, f: impl FnOnce() -> T) -> T {
+    PAYLOAD_CWD.with(|c| *c.borrow_mut() = cwd.map(PathBuf::from));
+    let out = f();
+    PAYLOAD_CWD.with(|c| *c.borrow_mut() = None);
+    out
 }
 
 /// A command that changes directory or runs on another machine or container, so a

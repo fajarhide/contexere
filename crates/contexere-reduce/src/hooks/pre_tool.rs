@@ -97,10 +97,14 @@ fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<St
     // global switch stays honoured: it is the A/B control.
     let refused = if crate::guard::env::is_passthrough() {
         None
-    } else if let Some(source) = crate::guard::secret_source::printed_source(
-        cmd_str,
-        &crate::guard::secret_source::user_sources(),
-    ) {
+    } else if let Some(source) =
+        crate::guard::secret_source::with_cwd(parsed.cwd.as_deref(), || {
+            crate::guard::secret_source::printed_source(
+                cmd_str,
+                &crate::guard::secret_source::user_sources(),
+            )
+        })
+    {
         Some((crate::guard::secret_source::denial(&source), source))
     } else if crate::guard::secret_source::runs_contexere_run(cmd_str) {
         Some((
@@ -314,6 +318,21 @@ mod tests {
         let list = r#"{"tool_name":"Bash","tool_input":{"command":"contexere vault list"}}"#;
         let reply = process_payload_at(list, &log).unwrap_or_default();
         assert!(!reply.contains("deny"), "{reply}");
+    }
+
+    /// A relative name is read where the host runs the command, after an earlier `cd`.
+    #[test]
+    fn resolves_a_relative_vault_read_against_the_payload_cwd() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let log = dir.path().join("audit.jsonl");
+        let payload = serde_json::json!({
+            "tool_name": "Bash",
+            "cwd": crate::vault::vault_dir(),
+            "tool_input": {"command": "cat identity"},
+        })
+        .to_string();
+        let reply = process_payload_at(&payload, &log).expect("a denial");
+        assert!(reply.contains("deny"), "{reply}");
     }
 
     #[test]
