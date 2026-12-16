@@ -44,10 +44,13 @@ pub fn list() -> Result<Vec<KeyRow>> {
     list_in(&vault_dir())
 }
 
-// Consumed by `contexere run` (#1094, a later task).
-#[allow(dead_code)]
 pub(crate) fn get(name: &str) -> Result<String> {
     get_in(&vault_dir(), name)
+}
+
+/// Whether a key's file exists, without touching the identity.
+pub(crate) fn has(name: &str) -> bool {
+    valid_name(name) && key_path(&vault_dir(), name).is_file()
 }
 
 pub fn find_by_value(value: &str) -> Result<Option<String>> {
