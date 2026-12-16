@@ -58,6 +58,7 @@ tempfile = "3"
 regex = "1"
 walkdir = "2"
 chrono = "0.4"
+toml = "0.8"
 rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 insta = "1"
 # Exact token counting for tests/bench_replay.rs only (#392). Deliberately NOT a

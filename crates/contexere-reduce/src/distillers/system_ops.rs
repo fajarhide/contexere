@@ -1791,7 +1791,7 @@ const GITHUB_RUNNER_VARS: &[&str] = &[
 /// or its tail (`MYPASSWORD`). `BYPASS` is a known false positive, the safe
 /// direction. `ASKPASS` is not one: `SSH_ASKPASS` names a helper program and
 /// `SSH_ASKPASS_REQUIRE` a mode, and hiding them hid a whole command (#1136).
-fn is_sensitive_key(key: &str) -> bool {
+pub(crate) fn is_sensitive_key(key: &str) -> bool {
     let k = key.trim().trim_start_matches("export ").trim();
     if k.is_empty() || !k.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return false;

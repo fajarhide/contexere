@@ -554,6 +554,7 @@ dependencies = [
  "tempfile",
  "tiktoken-rs",
  "tokio",
+ "toml 0.8.23",
  "walkdir",
 ]
 
@@ -583,6 +584,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml 0.8.23",
+ "toml_edit 0.22.27",
  "unicode-width",
  "walkdir",
  "zbus",

@@ -71,6 +71,8 @@ colored = "2"
 
 # Config and settings files (TOML)
 toml = "0.8"
+# The version toml 0.8 already pulls in: adopt edits Codex's config.toml keeping comments.
+toml_edit = "0.22"
 
 # Misc
 strsim = "0.11"

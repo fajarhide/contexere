@@ -119,18 +119,18 @@ pub fn rows_for(host: &str, path: &Path, key: &str) -> Vec<ServerRow> {
         .collect()
 }
 
-fn is_ours(name: &str, server: &serde_json::Value) -> bool {
+pub(crate) fn is_ours(name: &str, server: &serde_json::Value) -> bool {
     name == crate::agents::SERVER_KEY
         || (name == "omni" && command_of(server).is_some_and(crate::agents::runs_omni_binary))
 }
 
 /// `command` as a string, or Zed's `{"path": ...}` form.
-pub(super) fn command_of(server: &serde_json::Value) -> Option<&str> {
+pub(crate) fn command_of(server: &serde_json::Value) -> Option<&str> {
     let command = server.get("command")?;
     command.as_str().or_else(|| command.get("path")?.as_str())
 }
 
-pub(super) fn url_of(server: &serde_json::Value) -> Option<&str> {
+pub(crate) fn url_of(server: &serde_json::Value) -> Option<&str> {
     ["url", "httpUrl", "serverUrl"]
         .iter()
         .find_map(|k| server.get(*k)?.as_str())
@@ -153,6 +153,28 @@ fn env_names(server: &serde_json::Value) -> Vec<String> {
     }
     if let Some(name) = server.get("bearer_token_env_var").and_then(|n| n.as_str()) {
         names.push(name.to_string());
+    }
+    // An entry `vault adopt` rewrote names its keys as `run --env NAME=vault:<key>`.
+    let args: Vec<&str> = server
+        .get("args")
+        .and_then(|a| a.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|a| a.as_str())
+        .take_while(|a| *a != "--")
+        .collect();
+    for (i, arg) in args.iter().enumerate() {
+        // The same two spellings `contexere run` parses.
+        let spec = match arg.strip_prefix("--env") {
+            Some("") => args.get(i + 1).copied(),
+            Some(rest) => rest.strip_prefix('='),
+            None => None,
+        };
+        if let Some((name, rhs)) = spec.and_then(|s| s.split_once('='))
+            && rhs.starts_with("vault:")
+        {
+            names.push(name.to_string());
+        }
     }
     names.sort();
     names.dedup();
@@ -364,6 +386,17 @@ mod tests {
             assert!(found[0].target.ends_with("does not parse"));
             assert!(!found[0].target.contains("secretvalue"));
         }
+    }
+
+    #[test]
+    fn an_adopted_entry_lists_its_vault_env_names() {
+        let text = r#"{"mcpServers":{"github":{"command":"/x/contexere","args":[
+            "run","--env","GITHUB_TOKEN=vault:github-token","--env=API_KEY=vault:k",
+            "--env","PLAIN=x","--","npx","--env","LATE=vault:z"],"env":{"REGION":"v"}}}}"#;
+        assert_eq!(
+            summary(&rows("mcp.json", text, "mcpServers")),
+            ["github stdio /x/contexere [API_KEY,GITHUB_TOKEN,REGION]"]
+        );
     }
 
     #[test]

@@ -100,7 +100,7 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "SET UP",
         "vault",
-        "Keep keys encrypted on this machine: set, rm, list",
+        "Keep keys encrypted on this machine: set, rm, list, adopt",
     ),
     (
         "SET UP",

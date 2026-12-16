@@ -1,4 +1,4 @@
-//! `contexere vault set | rm | list` (#1094). A value goes in through a prompt or
+//! `contexere vault set | rm | list | adopt` (#1094). A value goes in through a prompt or
 //! stdin and never comes back out: there is no `get` and no reveal flag.
 
 use std::io::{IsTerminal, Read};
@@ -6,14 +6,19 @@ use std::io::{IsTerminal, Read};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-use crate::vault::{self, store};
+use crate::vault::{self, adopt, store};
 
 const FLAGS: super::Flags = &[
     ("--note <text>", "What the key is for (set)"),
     ("--json", "Machine-readable JSON output (list)"),
+    (
+        "--plan",
+        "Show what adopt would change, write nothing (adopt)",
+    ),
 ];
 
-const USAGE: &str = "USAGE:\n  contexere vault set <name> [--note <text>]   value from a prompt, or piped on stdin\n  contexere vault rm <name>\n  contexere vault list [--json]";
+const USAGE: &str = "USAGE:\n  contexere vault set <name> [--note <text>]   value from a prompt, or piped on stdin\n  contexere vault rm <name>\n  contexere vault list [--json]
+  contexere vault adopt [--plan]   move literal keys in MCP configs into the vault";
 
 const DAY: i64 = 86_400;
 
@@ -27,12 +32,13 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     let sub = args.get(2).map(String::as_str).unwrap_or_default();
-    let (name, note, json) = match parse(sub, args.get(3..).unwrap_or_default()) {
+    let (name, note, flag) = match parse(sub, args.get(3..).unwrap_or_default()) {
         Ok(p) => p,
         Err(e) => return usage_error(e),
     };
     let result = match (sub, name) {
-        ("list", _) => list(json),
+        ("list", _) => list(flag),
+        ("adopt", _) => adopt(flag),
         ("set" | "rm", None) => return usage_error("a key name is required"),
         ("set" | "rm", Some(n)) if !store::valid_name(n) => {
             // The name is left out: a refused name is often a pasted value.
@@ -53,7 +59,8 @@ pub fn run(args: &[String]) -> i32 {
     }
 }
 
-/// The name, `--note` and `--json` after the subcommand. Each flag is allowed only
+/// The name, `--note`, and the one bool flag a subcommand knows (`--json` for
+/// list, `--plan` for adopt) after the subcommand. Each flag is allowed only
 /// where it means something, and at most one word is taken as the name. Errors
 /// never quote an argument: `super::check_flags` names an unknown flag, and a stray
 /// word or flag here is often a pasted value.
@@ -61,7 +68,7 @@ fn parse<'a>(
     sub: &str,
     rest: &'a [String],
 ) -> Result<(Option<&'a str>, Option<&'a str>, bool), &'static str> {
-    let (mut name, mut note, mut json) = (None, None, false);
+    let (mut name, mut note, mut flag) = (None, None, false);
     let mut words = rest.iter().map(String::as_str);
     while let Some(arg) = words.next() {
         match (sub, super::flag_name(arg)) {
@@ -76,7 +83,7 @@ fn parse<'a>(
                         .ok_or("`--note` needs a value")?,
                 );
             }
-            ("list", "--json") => json = true,
+            ("list", "--json") | ("adopt", "--plan") => flag = true,
             (_, flag) if flag.starts_with('-') => {
                 return Err("unknown flag, run `contexere vault --help` for the accepted flags");
             }
@@ -84,7 +91,65 @@ fn parse<'a>(
             _ => return Err("unexpected argument; the value is never given on the command line"),
         }
     }
-    Ok((name, note, json))
+    Ok((name, note, flag))
+}
+
+/// Names only: servers, env names and key names, never a value.
+fn adopt(dry: bool) -> Result<()> {
+    let (changes, skipped) = adopt::plan()?;
+    if changes.is_empty() && skipped.is_empty() {
+        println!("Nothing to adopt: no MCP config holds a literal key.");
+        return Ok(());
+    }
+    print!("{}", render_adopt(&changes, &skipped, dry));
+    if !dry && !changes.is_empty() {
+        adopt::apply(&changes)?;
+        println!(
+            "Done. Encrypted backups of the old files are in {}",
+            crate::paths::config_home().join("backups").display()
+        );
+    }
+    Ok(())
+}
+
+fn render_adopt(changes: &[adopt::Change], skipped: &[adopt::Skipped], dry: bool) -> String {
+    let mut out = String::new();
+    if !changes.is_empty() {
+        out.push_str("Quit every running agent first: a host left running can write its old config back.\n\n");
+        out.push_str(if dry {
+            "adopt would change:\n"
+        } else {
+            "Adopting:\n"
+        });
+    }
+    let mut last: Option<(&str, &std::path::Path)> = None;
+    for c in changes {
+        if last != Some((c.host.as_str(), c.file.as_path())) {
+            out.push_str(&format!("  {} ({})\n", c.host, c.file.display()));
+            last = Some((c.host.as_str(), c.file.as_path()));
+        }
+        let place = c
+            .project
+            .as_deref()
+            .map(|p| format!(" in {p}"))
+            .unwrap_or_default();
+        out.push_str(&format!(
+            "    {}{place}: {} -> vault:{}\n",
+            c.server, c.env, c.key
+        ));
+    }
+    if !skipped.is_empty() {
+        out.push_str("Left as is:\n");
+        for s in skipped {
+            let server = if s.server.is_empty() {
+                String::new()
+            } else {
+                format!(" {}", s.server)
+            };
+            out.push_str(&format!("  {}{server}: {}\n", s.host, s.reason));
+        }
+    }
+    out
 }
 
 fn usage_error(msg: &str) -> i32 {
@@ -319,6 +384,10 @@ mod tests {
         assert!(ok("rm", &["gh", "--note", "x"]).is_err());
         assert!(ok("list", &["foo"]).is_err());
         assert!(ok("list", &["--note=x"]).is_err());
+        assert_eq!(ok("adopt", &["--plan"]), Ok((None, None, true)));
+        assert_eq!(ok("adopt", &[]), Ok((None, None, false)));
+        assert!(ok("adopt", &["--json"]).is_err());
+        assert!(ok("adopt", &["github"]).is_err());
     }
 
     #[test]
