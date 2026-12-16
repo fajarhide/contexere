@@ -49,6 +49,13 @@ sha2 = "0.10"
 # Time & analytics
 chrono = "0.4"
 
+# Vault (#1094). keyring gets pure-Rust backends only: zbus for the Linux Secret
+# Service, so the musl release builds link no libdbus. async-io, not tokio: zbus's
+# tokio block_on panics when called from inside the MCP server's runtime.
+# age 0.13 puts X25519 behind its default `legacy` feature (pq is its new default).
+age = "0.13"
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "async-secret-service", "async-io", "crypto-rust"] }
+
 # File system
 dirs = "5"
 walkdir = "2"
