@@ -125,16 +125,18 @@ pub fn rm_in(root: &Path, name: &str) -> Result<bool> {
         return Ok(false);
     }
     let _lock = lock(root)?;
-    let had_file = match std::fs::remove_file(key_path(root, name)) {
-        Ok(()) => true,
-        Err(e) if e.kind() == ErrorKind::NotFound => false,
-        Err(e) => return Err(e).with_context(|| format!("removing key {name}")),
-    };
+    // Row first, file second: a crash in between leaves an unlisted file, which
+    // nothing reads, never a row whose file is gone.
     let mut index = read_index(root)?;
     let had_row = index.remove(name).is_some();
     if had_row {
         write_index(root, &index)?;
     }
+    let had_file = match std::fs::remove_file(key_path(root, name)) {
+        Ok(()) => true,
+        Err(e) if e.kind() == ErrorKind::NotFound => false,
+        Err(e) => return Err(e).with_context(|| format!("removing key {name}")),
+    };
     // A later key of the same name starts with no history.
     let _ = std::fs::remove_file(root.join(USED).join(name));
     Ok(had_file || had_row)
@@ -151,24 +153,28 @@ pub(crate) fn get_in(root: &Path, name: &str) -> Result<String> {
     decrypt(&id, name, &ciphertext)
 }
 
+/// A key that cannot be read or decrypted (corrupt, or encrypted to another
+/// identity) is skipped, so one bad file does not hide the rest of the vault.
 pub fn find_by_value_in(root: &Path, value: &str) -> Result<Option<String>> {
-    let names: Vec<String> = read_index(root)?.into_keys().collect();
+    let names: Vec<String> = read_index(root)?
+        .into_keys()
+        .filter(|name| valid_name(name))
+        .collect();
     if names.is_empty() {
         return Ok(None);
     }
     let (id, _) = load_in(root)?;
-    for name in names {
-        if decrypt(&id, &name, &read_key(root, &name)?)? == value {
-            return Ok(Some(name));
-        }
-    }
-    Ok(None)
+    Ok(names.into_iter().find(|name| {
+        read_key(root, name)
+            .and_then(|ciphertext| decrypt(&id, name, &ciphertext))
+            .is_ok_and(|plain| plain == value)
+    }))
 }
 
 /// No lock: many MCP servers may start at once, and an O_APPEND write of one
-/// short line does not interleave.
+/// short line does not interleave. Never creates the vault dir itself.
 pub fn record_use_in(root: &Path, name: &str, program: &str) {
-    if !valid_name(name) {
+    if !valid_name(name) || !root.is_dir() {
         return;
     }
     let dir = root.join(USED);
@@ -406,6 +412,8 @@ mod tests {
     fn uses_are_newest_first_and_skip_malformed_lines() {
         let (_home, root) = vault();
         record_use_in(&root, "gh", "sh");
+        assert!(!root.exists(), "record_use created the vault");
+        std::fs::create_dir_all(root.join("used")).unwrap();
         std::fs::write(
             root.join("used/gh"),
             "100 sh\ngarbage\n200 node\nx y\n300 \n",
@@ -417,5 +425,43 @@ mod tests {
         assert_eq!(uses[0].1, "npx");
         assert_eq!(&uses[1..], &[(200, "node".into()), (100, "sh".into())]);
         assert!(uses_in(&root, "none").is_empty());
+    }
+
+    #[test]
+    fn rm_drops_row_before_file() {
+        let (_home, root) = vault();
+        set_in(&root, "a", "v", None, &[]).unwrap();
+        // An index that cannot be read stands in for a crash before the index write.
+        std::fs::remove_file(root.join("index.json")).unwrap();
+        std::fs::create_dir(root.join("index.json")).unwrap();
+        assert!(rm_in(&root, "a").is_err());
+        assert!(root.join("a.age").exists(), "file deleted before the row");
+    }
+
+    #[test]
+    fn find_by_value_skips_foreign_key() {
+        let (_home, root) = vault();
+        set_in(&root, "0bad", "x", None, &[]).unwrap();
+        set_in(&root, "0gone", "x", None, &[]).unwrap();
+        set_in(&root, "a", "tok-a", None, &[]).unwrap();
+        std::fs::write(root.join("0bad.age"), b"junk, not age").unwrap();
+        std::fs::remove_file(root.join("0gone.age")).unwrap();
+        assert_eq!(find_by_value_in(&root, "tok-a").unwrap(), Some("a".into()));
+        assert_eq!(find_by_value_in(&root, "absent").unwrap(), None);
+    }
+
+    #[test]
+    fn find_by_value_ignores_bad_index_names() {
+        let (home, root) = vault();
+        set_in(&root, "evil", "tok-x", None, &[]).unwrap();
+        // A hand-edited index row pointing outside the vault dir.
+        std::fs::rename(root.join("evil.age"), home.path().join("evil.age")).unwrap();
+        let index = std::fs::read_to_string(root.join("index.json")).unwrap();
+        std::fs::write(
+            root.join("index.json"),
+            index.replace("\"evil\"", "\"../evil\""),
+        )
+        .unwrap();
+        assert_eq!(find_by_value_in(&root, "tok-x").unwrap(), None);
     }
 }
