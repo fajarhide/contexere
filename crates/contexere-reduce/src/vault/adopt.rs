@@ -324,6 +324,19 @@ pub(super) fn slug(text: &str, max: usize) -> String {
     }
 }
 
+/// The first `contexere` on `path` that is this binary, else `current`. On Linux
+/// `current_exe` is the resolved file, such as a versioned brew Cellar path that an
+/// upgrade deletes; the PATH link survives the upgrade.
+fn exe_for_entries(path: Option<&std::ffi::OsStr>, current: &Path) -> PathBuf {
+    let name = format!("contexere{}", std::env::consts::EXE_SUFFIX);
+    let real = std::fs::canonicalize(current).ok();
+    path.into_iter()
+        .flat_map(std::env::split_paths)
+        .map(|dir| dir.join(&name))
+        .find(|c| real.is_some() && std::fs::canonicalize(c).ok() == real)
+        .unwrap_or_else(|| current.to_path_buf())
+}
+
 /// The plan's values, read again from the files: the plan itself holds none.
 pub fn apply(plan: &[Change], identity: &Identity) -> Result<()> {
     if plan.is_empty() {
@@ -366,7 +379,12 @@ pub fn apply(plan: &[Change], identity: &Identity) -> Result<()> {
     }
 
     // Every new file is built and checked before the vault or any config is touched.
-    let exe = std::env::current_exe()?.to_string_lossy().to_string();
+    let exe = exe_for_entries(
+        std::env::var_os("PATH").as_deref(),
+        &std::env::current_exe()?,
+    )
+    .to_string_lossy()
+    .to_string();
     let mut rewrites = Vec::new();
     for (path, (key, text, _)) in &files {
         let edits: Vec<&Change> = plan.iter().filter(|c| c.file == *path).collect();
@@ -498,9 +516,38 @@ mod tests {
         assert!(store::valid_name(&long[0].key), "{}", long[0].key);
     }
 
+    /// The PATH link to this binary, not the versioned file it resolves to (#1094).
+    #[cfg(unix)]
+    #[test]
+    fn entries_name_the_path_link_to_this_binary() {
+        let root = tempfile::tempdir().expect("tmp");
+        let cellar = root.path().join("Cellar/contexere/0.9.5/bin");
+        let bin = root.path().join("bin");
+        let other = root.path().join("other");
+        for dir in [&cellar, &bin, &other] {
+            std::fs::create_dir_all(dir).expect("mkdir");
+        }
+        let real = cellar.join("contexere");
+        std::fs::write(&real, "fake").expect("write");
+        std::fs::write(other.join("contexere"), "another build").expect("write");
+        std::os::unix::fs::symlink(&real, bin.join("contexere")).expect("symlink");
+
+        let path = std::env::join_paths([&other, &bin]).expect("path");
+        assert_eq!(exe_for_entries(Some(&path), &real), bin.join("contexere"));
+        let without = std::env::join_paths([&other]).expect("path");
+        assert_eq!(exe_for_entries(Some(&without), &real), real);
+        assert_eq!(exe_for_entries(None, &real), real);
+    }
+
     #[test]
     fn references_and_empties_are_not_literals() {
-        for v in ["${GITHUB_TOKEN}", "${env:X}", "$T", "$A_1", ""] {
+        for v in [
+            "${GITHUB_TOKEN}",
+            "${env:X}",
+            "$T",
+            "$A_1",
+            "",
+        ] {
             assert!(!is_literal(v), "{v}");
         }
         for v in ["$", "a$b", "v", "$ x"] {
