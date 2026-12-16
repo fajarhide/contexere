@@ -143,11 +143,16 @@ item keychain. Jawab **Always Allow**.
 
 ## Yang tidak bisa dilakukan agent
 
-Guard menolak agent yang mencoba membaca folder vault, folder cadangan, atau identitas,
-baik lewat `cat`, `cp`, maupun perintah keychain. Guard juga menolak agent yang memanggil
-`contexere run`, karena itu akan menaruh kunci di proses yang dikendalikan agent dan perintah
-apa pun bisa mencetaknya. Entri MCP yang ditulis `adopt` dijalankan oleh host, jadi nilainya
-tidak pernah sampai ke agent.
+Guard menolak perintah shell dari agent yang membaca folder vault, folder cadangan, atau
+identitas, baik lewat `cat`, `cp`, maupun perintah keychain. Guard juga menolak agent yang
+memanggil `contexere run`, dari shell maupun dari alat MCP run milik Contexere, karena itu
+akan menaruh kunci di proses yang dikendalikan agent dan perintah apa pun bisa mencetaknya.
+Entri MCP yang ditulis `adopt` dijalankan oleh host, jadi nilainya tidak pernah sampai ke
+agent.
+
+Alat lain, seperti membaca berkas, pencarian, atau mengambil halaman web, tidak ditolak.
+Keluaran alat apa pun yang memuat identitas age akan disamarkan identitasnya sebelum agent
+melihatnya.
 
 `contexere vault list` dan `contexere doctor` tetap boleh. Keduanya tidak mencetak nilai.
 

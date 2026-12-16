@@ -188,7 +188,7 @@ fn service_unreachable(e: &secret_service::Error) -> bool {
 /// age 0.13 deprecates X25519 in favour of its post-quantum hybrid; the vault
 /// design picked X25519 (2026-12-16), so the deprecation is accepted here only.
 #[allow(deprecated)]
-fn generate() -> Identity {
+pub(crate) fn generate() -> Identity {
     Identity::generate()
 }
 

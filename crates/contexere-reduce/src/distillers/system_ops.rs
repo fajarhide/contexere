@@ -1493,6 +1493,8 @@ static BARE_TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(
         r"|\b[rs]k_live_[A-Za-z0-9]{24,}",
         r"|\bAIza[0-9A-Za-z_\-]{35}",
         r"|\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]+",
+        // An age identity, such as the vault's file identity, by any tool (#1094).
+        r"|\bAGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}\b",
     ))
     .expect("a literal pattern")
 });

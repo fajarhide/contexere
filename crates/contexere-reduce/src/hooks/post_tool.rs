@@ -511,6 +511,30 @@ fn distil_tool_reply(
     None
 }
 
+/// The content with its secrets masked in place, the notice in the context message.
+fn redacted_in_place(
+    normalized: &crate::hooks::normalize::NormalizedInput,
+    session: Option<&Arc<Mutex<SessionState>>>,
+    (body, count): (String, u32),
+) -> Option<String> {
+    // Counted toward the turn (review of #904).
+    if let Some(sess) = session
+        && let mut state = sess.lock().unwrap_or_else(|p| p.into_inner())
+    {
+        state.current_turn.tool_output_bytes += body.len() as u64;
+    }
+    serde_json::to_string(&HookOutput {
+        hook_specific_output: HookSpecificOutput {
+            hook_event_name: "PostToolUse",
+            updated_tool_output: shape_for_host(normalized.raw_response.as_ref(), body),
+            additional_context: Some(format!(
+                "[CONTEXERE: {count} sensitive value(s) redacted in place]"
+            )),
+        },
+    })
+    .ok()
+}
+
 /// The reply for output that comes from a credential source, or holds a CSV column
 /// naming a secret (#981). `None` for everything else.
 fn withheld_reply(
@@ -588,25 +612,10 @@ pub fn process_payload(
         if matches!(
             decline,
             Declined::Structured | Declined::Passthrough | Declined::KeepsTheseBytes
-        ) && let Some((body, count)) =
+        ) && let Some(found) =
             crate::distillers::system_ops::redact_in_place(&normalized.content)
         {
-            // Counted toward the turn (review of #904).
-            if let Some(ref sess) = session
-                && let mut state = sess.lock().unwrap_or_else(|p| p.into_inner())
-            {
-                state.current_turn.tool_output_bytes += body.len() as u64;
-            }
-            return serde_json::to_string(&HookOutput {
-                hook_specific_output: HookSpecificOutput {
-                    hook_event_name: "PostToolUse",
-                    updated_tool_output: shape_for_host(normalized.raw_response.as_ref(), body),
-                    additional_context: Some(format!(
-                        "[CONTEXERE: {count} sensitive value(s) redacted in place]"
-                    )),
-                },
-            })
-            .ok();
+            return redacted_in_place(&normalized, session.as_ref(), found);
         }
         // The host's bytes count toward the turn, at the shared exit (#725).
         if matches!(
@@ -618,6 +627,15 @@ pub fn process_payload(
             state.current_turn.tool_output_bytes += normalized.content.len() as u64;
         }
         return None;
+    }
+
+    // Read, Grep and WebFetch replies skip the redactor; an age identity, such as the
+    // vault's file identity, is masked on every tool (#1094).
+    if normalized.tool_name != "Bash"
+        && normalized.content.contains("AGE-SECRET-KEY-1")
+        && let Some(found) = crate::distillers::system_ops::redact_in_place(&normalized.content)
+    {
+        return redacted_in_place(&normalized, session.as_ref(), found);
     }
 
     let content = trim_enormous(&normalized.content);
@@ -3606,6 +3624,26 @@ src/distillers/system_ops.rs:849:                is_sensitive_key(key),
             process_payload(&input.to_string(), None, None).is_none(),
             "a unified diff was rewritten"
         );
+    }
+
+    /// A Read of an age identity file never shows the identity, wherever it lives (#1094).
+    #[test]
+    fn a_read_of_an_age_identity_is_masked() {
+        use age::secrecy::ExposeSecret;
+        let id = crate::vault::identity::generate();
+        let secret = id.to_string().expose_secret().to_string();
+        let content = format!(
+            "# created: 2026-12-16T00:00:00Z\n# public key: {}\n{secret}\n",
+            id.to_public()
+        );
+        let input = json!({
+            "tool_name": "Read",
+            "tool_input": { "path": "notes/backup-id.txt" },
+            "tool_response": { "content": content }
+        });
+        let out = process_payload(&input.to_string(), None, None).expect("a masked reply");
+        assert!(!out.contains(&secret), "the identity was delivered");
+        assert!(out.contains("[REDACTED]"), "no mask in the reply");
     }
 
     #[test]

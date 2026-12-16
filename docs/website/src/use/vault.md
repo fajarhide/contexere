@@ -143,11 +143,14 @@ item. Answer **Always Allow**.
 
 ## What an agent cannot do
 
-The guard refuses an agent's attempt to read the vault dir, the backups dir or the
+The guard refuses an agent's shell command that reads the vault dir, the backups dir or the
 identity, whether by `cat`, `cp`, or the keychain command. It also refuses an agent that
-calls `contexere run`, because that would put a key into a process the agent controls and
-any command could print it. An MCP entry that `adopt` wrote is started by the host, so the
-value never reaches the agent.
+calls `contexere run`, from a shell or from Contexere's MCP run tool, because that would put
+a key into a process the agent controls and any command could print it. An MCP entry that
+`adopt` wrote is started by the host, so the value never reaches the agent.
+
+Other tools, such as a file read, a search or a web fetch, are not refused. Any tool output
+that carries an age identity has the identity masked before the agent sees it.
 
 `contexere vault list` and `contexere doctor` stay allowed. They print no values.
 
