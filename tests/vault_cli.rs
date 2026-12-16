@@ -24,12 +24,12 @@ fn vault(home: &Path, args: &[&str], stdin: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("vault should run");
-    child
+    // A run refused before it reads stdin closes the pipe; that EPIPE is not a failure.
+    let _ = child
         .stdin
         .take()
         .expect("stdin")
-        .write_all(stdin.as_bytes())
-        .expect("write stdin");
+        .write_all(stdin.as_bytes());
     child.wait_with_output().expect("vault should finish")
 }
 
@@ -43,7 +43,7 @@ fn text(out: &Output) -> String {
 
 fn list_json(home: &Path) -> (String, serde_json::Value) {
     let out = vault(home, &["list", "--json"], "");
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    assert_eq!(out.status.code(), Some(0));
     let raw = String::from_utf8_lossy(&out.stdout).to_string();
     let doc = serde_json::from_str(&raw).expect("list --json is JSON");
     (raw, doc)
@@ -66,8 +66,17 @@ fn list_json_has_no_value_and_matches_contract() {
         &format!("{VALUE}\n"),
     );
     assert_eq!(out.status.code(), Some(0));
-    let (raw, doc) = list_json(home.path());
-    assert!(!raw.contains(VALUE), "list printed the value");
+    assert!(!text(&out).contains(VALUE), "set printed the value");
+    let table = vault(home.path(), &["list"], "");
+    assert_eq!(table.status.code(), Some(0));
+    assert!(!text(&table).contains(VALUE), "list printed the value");
+    assert!(String::from_utf8_lossy(&table.stdout).contains("gh"));
+    let json = vault(home.path(), &["list", "--json"], "");
+    assert!(
+        !text(&json).contains(VALUE),
+        "list --json printed the value"
+    );
+    let (_, doc) = list_json(home.path());
 
     assert_eq!(doc["version"], "1");
     let here = doc["here"].as_str().expect("here is a string");
@@ -182,7 +191,8 @@ fn rm_then_list_is_empty() {
         Some(0)
     );
     let out = vault(home.path(), &["rm", "gh"], "");
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    assert_eq!(out.status.code(), Some(0));
+    assert!(!text(&out).contains(VALUE), "rm printed the value");
     let (_, doc) = list_json(home.path());
     assert_eq!(doc["keys"], serde_json::json!([]));
 }
@@ -210,4 +220,37 @@ fn unknown_subcommand_is_refused() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("vault set"));
+}
+
+#[test]
+fn stray_arguments_are_refused_without_echo() {
+    let home = tempfile::tempdir().unwrap();
+    let flag = format!("--sk-{VALUE}");
+    let runs: [&[&str]; 6] = [
+        &["set", "gh", VALUE],
+        &["set", "gh", &flag],
+        &["rm", "gh", "--note", VALUE],
+        &["list", VALUE],
+        &["list", &flag],
+        &["set", "gh", "--json"],
+    ];
+    for args in runs {
+        let out = vault(home.path(), args, "piped");
+        assert_eq!(out.status.code(), Some(2), "{:?} was accepted", args.len());
+        assert!(!text(&out).contains(VALUE), "a refused argument was echoed");
+    }
+    assert!(
+        !home.path().join("config/vault").exists(),
+        "a refused run created the vault dir"
+    );
+}
+
+#[test]
+fn set_refuses_a_value_over_64_kib() {
+    let home = tempfile::tempdir().unwrap();
+    let out = vault(home.path(), &["set", "big"], &"x".repeat(64 * 1024 + 1));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!home.path().join("config/vault").exists());
+    let out = vault(home.path(), &["set", "fits"], &"x".repeat(64 * 1024));
+    assert_eq!(out.status.code(), Some(0));
 }

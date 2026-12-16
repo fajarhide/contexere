@@ -17,37 +17,31 @@ const USAGE: &str = "USAGE:\n  contexere vault set <name> [--note <text>]   valu
 
 const DAY: i64 = 86_400;
 
+/// A key is a token or a small file; anything longer is a wrong pipe.
+const MAX_VALUE: usize = 64 * 1024;
+
 pub fn run(args: &[String]) -> i32 {
     if super::wants_help(args) {
         println!("\ncontexere vault: keys encrypted on this machine, never printed\n\n{USAGE}");
         super::print_flags(FLAGS);
         return 0;
     }
-    if let Err(e) = super::check_flags("vault", args, FLAGS) {
-        return usage_error(&e.to_string());
-    }
-    if super::has_flag(args, "--note")
-        && super::flag_value(args, "--note").is_none_or(|v| v.starts_with("--"))
-    {
-        return usage_error("`--note` needs a value");
-    }
-    let sub = args.get(2).map(String::as_str);
-    // The name comes right after the subcommand, as USAGE shows; flags follow it.
-    let name = args
-        .get(3)
-        .map(String::as_str)
-        .filter(|a| !a.starts_with('-'));
+    let sub = args.get(2).map(String::as_str).unwrap_or_default();
+    let (name, note, json) = match parse(sub, args.get(3..).unwrap_or_default()) {
+        Ok(p) => p,
+        Err(e) => return usage_error(e),
+    };
     let result = match (sub, name) {
-        (Some("list"), _) => list(super::has_flag(args, "--json")),
-        (Some("set" | "rm"), None) => return usage_error("a key name is required"),
-        (Some("set" | "rm"), Some(n)) if !store::valid_name(n) => {
+        ("list", _) => list(json),
+        ("set" | "rm", None) => return usage_error("a key name is required"),
+        ("set" | "rm", Some(n)) if !store::valid_name(n) => {
             // The name is left out: a refused name is often a pasted value.
             return usage_error(
                 "invalid key name: use 1 to 64 of a-z, 0-9, '.', '_', '-', starting with a letter or digit",
             );
         }
-        (Some("set"), Some(n)) => set(n, super::flag_value(args, "--note")),
-        (Some("rm"), Some(n)) => rm(n),
+        ("set", Some(n)) => set(n, note),
+        ("rm", Some(n)) => rm(n),
         _ => return usage_error("unknown subcommand"),
     };
     match result {
@@ -57,6 +51,40 @@ pub fn run(args: &[String]) -> i32 {
             1
         }
     }
+}
+
+/// The name, `--note` and `--json` after the subcommand. Each flag is allowed only
+/// where it means something, and at most one word is taken as the name. Errors
+/// never quote an argument: `super::check_flags` names an unknown flag, and a stray
+/// word or flag here is often a pasted value.
+fn parse<'a>(
+    sub: &str,
+    rest: &'a [String],
+) -> Result<(Option<&'a str>, Option<&'a str>, bool), &'static str> {
+    let (mut name, mut note, mut json) = (None, None, false);
+    let mut words = rest.iter().map(String::as_str);
+    while let Some(arg) = words.next() {
+        match (sub, super::flag_name(arg)) {
+            ("set", "--note") => {
+                let value = match arg.split_once('=') {
+                    Some((_, v)) => Some(v),
+                    None => words.next(),
+                };
+                note = Some(
+                    value
+                        .filter(|v| !v.starts_with("--"))
+                        .ok_or("`--note` needs a value")?,
+                );
+            }
+            ("list", "--json") => json = true,
+            (_, flag) if flag.starts_with('-') => {
+                return Err("unknown flag, run `contexere vault --help` for the accepted flags");
+            }
+            ("set" | "rm", _) if name.is_none() => name = Some(arg),
+            _ => return Err("unexpected argument; the value is never given on the command line"),
+        }
+    }
+    Ok((name, note, json))
 }
 
 fn usage_error(msg: &str) -> i32 {
@@ -72,7 +100,12 @@ fn set(name: &str, note: Option<&str>) -> Result<()> {
             .interact()?
     } else {
         let mut text = String::new();
-        std::io::stdin().read_to_string(&mut text)?;
+        std::io::stdin()
+            .take(MAX_VALUE as u64 + 1)
+            .read_to_string(&mut text)?;
+        if text.len() > MAX_VALUE {
+            bail!("value is longer than 64 KiB, nothing stored");
+        }
         trim_one_newline(text)
     };
     if value.is_empty() {
@@ -259,6 +292,34 @@ fn now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn parse_takes_one_name_and_only_the_flags_each_command_knows() {
+        let ok = |sub: &str, w: &[&str]| {
+            let a = args(w);
+            parse(sub, &a).map(|(n, t, j)| (n.map(String::from), t.map(String::from), j))
+        };
+        let own = |n: &str| Some(n.to_string());
+        assert_eq!(
+            ok("set", &["gh", "--note", "x"]),
+            Ok((own("gh"), own("x"), false))
+        );
+        assert_eq!(
+            ok("set", &["gh", "--note=x"]),
+            Ok((own("gh"), own("x"), false))
+        );
+        assert_eq!(ok("list", &["--json"]), Ok((None, None, true)));
+        assert!(ok("set", &["gh", "--note"]).is_err());
+        assert!(ok("set", &["gh", "--note", "--json"]).is_err());
+        assert!(ok("set", &["gh", "extra"]).is_err());
+        assert!(ok("rm", &["gh", "--note", "x"]).is_err());
+        assert!(ok("list", &["foo"]).is_err());
+        assert!(ok("list", &["--note=x"]).is_err());
+    }
 
     #[test]
     fn trims_exactly_one_trailing_newline() {
