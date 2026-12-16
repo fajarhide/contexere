@@ -134,6 +134,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         "SEE WHAT IT SAVED",
+        "app",
+        "Open the desktop app (Apple silicon Macs)",
+    ),
+    (
+        "SEE WHAT IT SAVED",
         "diff",
         "The last command's output, before vs after",
     ),
@@ -501,6 +506,12 @@ fn main() {
                 }
                 "scan" => std::process::exit(cli::scan::run(&args)),
                 "skills" => std::process::exit(cli::skills::run(&args)),
+                "app" => {
+                    if let Err(e) = cli::app::run(&args) {
+                        eprintln!("[contexere] App error: {}", e);
+                        std::process::exit(1);
+                    }
+                }
                 "doctor" => {
                     if let Err(e) = cli::doctor::run(&args) {
                         eprintln!("[contexere] Doctor error: {}", e);

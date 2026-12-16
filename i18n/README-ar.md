@@ -50,6 +50,8 @@
 brew install fajarhide/tap/contexere
 ```
 
+على أجهزة Mac بمعالج Apple silicon يثبّت هذا الأمر تطبيق سطح المكتب أيضًا، ويُبقي `brew upgrade fajarhide/tap/contexere` الاثنين على الإصدار نفسه. افتحه بالأمر `contexere app`.
+
 | أين | الأمر |
 |---|---|
 | macOS, Linux, WSL | `curl -fsSL omni.weekndlabs.com/install \| bash` |
