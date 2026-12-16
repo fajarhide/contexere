@@ -149,7 +149,8 @@ The name decides, matched per underscore-separated word so `PASSED` and `AUTHORS
 caught: `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `PASS`, `AUTH`, `CREDS`, `CREDENTIAL`,
 `CREDENTIALS`, `DATABASE_URL`, `REDIS_URL`, `MONGO_URL`, `CLIENT_SECRET`, `ACCESS_KEY`,
 `PRIVATE_KEY`, and anything starting `API_`, `AWS_`, `GITHUB_`, `ANTHROPIC_`, `OPENAI_`
-or `GEMINI_`. Some values are left alone because they hold no credential
+or `GEMINI_`, except the variables the GitHub Actions runner sets on every job
+(`GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_SHA` and the rest of that list). Some values are left alone because they hold no credential
 whatever the name: an empty value, a shell expansion like `$DB_PASSWORD`, an unquoted call
 or `null`.
 

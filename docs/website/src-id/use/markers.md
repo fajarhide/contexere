@@ -157,7 +157,8 @@ Namanya yang menentukan, dicocokkan per kata yang dipisah garis bawah sehingga `
 `AUTHORS` tidak ikut: `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `PASS`, `AUTH`, `CREDS`,
 `CREDENTIAL`, `CREDENTIALS`, `DATABASE_URL`, `REDIS_URL`, `MONGO_URL`, `CLIENT_SECRET`,
 `ACCESS_KEY`, `PRIVATE_KEY`, dan apa pun yang diawali `API_`, `AWS_`, `GITHUB_`,
-`ANTHROPIC_`, `OPENAI_` atau `GEMINI_`. Beberapa nilai dibiarkan karena tidak memuat kredensial
+`ANTHROPIC_`, `OPENAI_` atau `GEMINI_`, kecuali variabel yang dipasang runner GitHub Actions di
+setiap job (`GITHUB_OUTPUT`, `GITHUB_STEP_SUMMARY`, `GITHUB_SHA` dan sisa daftarnya). Beberapa nilai dibiarkan karena tidak memuat kredensial
 apa pun namanya: nilai kosong, ekspansi shell seperti `$DB_PASSWORD`, pemanggilan tanpa
 kutip, atau `null`.
 
