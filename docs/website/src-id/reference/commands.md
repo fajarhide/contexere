@@ -46,6 +46,13 @@ cmd | contexere                # suling keluaran perintah apa pun lewat pipa
 | [`goal`](cmd/rest.md#goal) | Pancang tujuan utama supaya penilaiannya mengutamakannya |
 | [`version`](cmd/rest.md#version) | Rincian versi dan lingkungan |
 
+## Kunci
+
+| perintah | apa yang ia lakukan |
+|---|---|
+| [`vault`](../use/vault.md) | Simpan kunci terenkripsi di mesin ini: `set`, `rm`, `list`, `adopt` |
+| [`run`](../use/vault.md#menjalankan-program-dengan-kunci) | Jalankan program dengan kunci vault hanya di lingkungannya |
+
 ## Titik masuk hook
 
 Bukan untuk diketik. Ini yang dipanggil host agent, dan didokumentasikan di

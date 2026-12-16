@@ -430,6 +430,27 @@ for BAD in "--since" "--view" "--limit"; do
     fi
 done
 
+# #1094. `vault list --json` on a machine with no vault must succeed with an empty list
+# (the desktop app reads it), and `run` without `--` must refuse before starting anything.
+VAULT_OUT=$("$OMNI" vault list --json 2>&1) && VAULT_RC=0 || VAULT_RC=$?
+TOTAL=$((TOTAL + 1))
+if [ "$VAULT_RC" -eq 0 ] && echo "$VAULT_OUT" | grep -q '"keys": \[\]'; then
+    echo "  ✓ vault list --json is empty and exits 0 with no vault"
+    PASS=$((PASS + 1))
+else
+    echo "  ✗ vault list --json is empty and exits 0 with no vault"
+    FAIL=$((FAIL + 1))
+fi
+RUN_OUT=$("$OMNI" run --env X=vault:gh true 2>&1) && RUN_RC=0 || RUN_RC=$?
+TOTAL=$((TOTAL + 1))
+if [ "$RUN_RC" -eq 2 ] && echo "$RUN_OUT" | grep -q -- '`--` and a command are required'; then
+    echo "  ✓ run without -- is refused with exit 2"
+    PASS=$((PASS + 1))
+else
+    echo "  ✗ run without -- is refused with exit 2"
+    FAIL=$((FAIL + 1))
+fi
+
 # ─── Results ─────────────────────────────────────────────
 echo ""
 echo "═══════════════════════════════════════════"
