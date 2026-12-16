@@ -12,3 +12,5 @@
 # root on every machine and every platform.
 [env]
 CONTEXERE_HOME = { value = "target/omni-home", relative = true }
+# Tests never reach the developer's real keychain: the vault uses its file identity (#1094).
+CONTEXERE_VAULT_BACKEND = "file"
