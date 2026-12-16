@@ -23,6 +23,7 @@ pub mod session;
 pub mod skills;
 pub mod stats;
 pub mod update;
+pub mod vault;
 
 pub mod version;
 

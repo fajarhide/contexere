@@ -99,6 +99,11 @@ const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (
         "SET UP",
+        "vault",
+        "Keep keys encrypted on this machine: set, rm, list",
+    ),
+    (
+        "SET UP",
         "carry",
         "List the MCP servers your agents use, without secrets",
     ),
@@ -505,6 +510,7 @@ fn main() {
                     }
                 }
                 "scan" => std::process::exit(cli::scan::run(&args)),
+                "vault" => std::process::exit(cli::vault::run(&args)),
                 "skills" => std::process::exit(cli::skills::run(&args)),
                 "app" => {
                     if let Err(e) = cli::app::run(&args) {
