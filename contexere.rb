@@ -1,35 +1,35 @@
 class Contexere < Formula
   desc "The context layer for AI coding agents: less noise, fewer tokens, nothing lost"
   homepage "https://github.com/fajarhide/contexere"
-  version "0.9.4"
+  version "0.9.5"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-aarch64-apple-darwin.tar.gz"
-      sha256 "09dbcde79565341fa2a99efa8e0be65273b0fec3d7b4c512dd85215ae69c25ff"
+      sha256 "188647fe5d5f082be8728d0587ebae0704f839752ed14d4c7dd53ca2aa0c9501"
 
       # The desktop app moves with the CLI on every upgrade (#1284). A resource does not
       # see the formula's version, so the release script writes it into this url.
       resource "desktop" do
-        url "https://github.com/fajarhide/contexere/releases/download/v0.9.4/contexere-desktop-v0.9.4-aarch64-apple-darwin.app.tar.gz"
-        sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+        url "https://github.com/fajarhide/contexere/releases/download/v0.9.5/contexere-desktop-v0.9.5-aarch64-apple-darwin.app.tar.gz"
+        sha256 "4313e8bc3d03ccd2ecc18183a61f77b5d7c33341c9886c540ef1ad3b92eaeed8"
       end
     end
     on_intel do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-x86_64-apple-darwin.tar.gz"
-      sha256 "62dae99e909fed0bd49814589db6f66e8c06597edccfcd894650af4b7a3fdc1d"
+      sha256 "61834d95c73dc55219e130d082bfed101ccb86efc04388af1691d1cbdc7e716f"
     end
   end
 
   on_linux do
     on_arm do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "bdd519aedb4b9cf4ca12c8946c5932d34cef0bc6b7d33a123ff6b103f8ebc6e1"
+      sha256 "1c2eb31d4edbb2fa035bd8ee9d305c41cb44ad78661ef2b6a4ddab33b25a010b"
     end
     on_intel do
       url "https://github.com/fajarhide/contexere/releases/download/v#{version}/contexere-v#{version}-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "c5de7f8e485192f3909359ed9bc96a32e7b281aa6a11fd140d2ff8f2a6c9f805"
+      sha256 "ca91fcffe95e96a770086635fe5540d184714c21bf6d7d7fa03a598462915d5f"
     end
   end
 
