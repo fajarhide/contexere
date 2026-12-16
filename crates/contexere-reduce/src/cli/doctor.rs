@@ -84,6 +84,59 @@ pub struct DoctorJson {
     /// Only with `--mcp` (#1095).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mcp: Option<Vec<super::doctor_mcp::Probe>>,
+    /// `keychain` or `file` (#1094).
+    pub vault_backend: &'static str,
+    /// Literal MCP env values `vault adopt` would move; `null` when a config could not be read.
+    pub plain_mcp_keys: Option<usize>,
+}
+
+/// The env values `vault adopt` would move. `plan(None)` never loads the identity, so
+/// doctor raises no keychain dialog and creates nothing (#1094).
+fn plain_mcp_keys() -> Option<Vec<crate::vault::adopt::Change>> {
+    crate::vault::adopt::plan(None)
+        .ok()
+        .map(|(changes, _)| changes)
+}
+
+pub(crate) fn vault_line(backend: crate::vault::Backend) -> &'static str {
+    match backend {
+        crate::vault::Backend::Keychain => "vault: keychain",
+        crate::vault::Backend::File => {
+            "vault: file (mode 600, weaker: an agent running as you can reach it by a route the guard does not know)"
+        }
+    }
+}
+
+/// Names only, grouped by host in the order found. Never a value.
+pub(crate) fn mcp_keys_line(changes: Option<&[crate::vault::adopt::Change]>) -> String {
+    let Some(changes) = changes else {
+        return "mcp keys: unknown, a host config could not be read".to_string();
+    };
+    if changes.is_empty() {
+        return "mcp keys: none".to_string();
+    }
+    let mut hosts: Vec<(&str, Vec<&str>)> = Vec::new();
+    for c in changes {
+        let at = match hosts.iter().position(|(h, _)| *h == c.host) {
+            Some(at) => at,
+            None => {
+                hosts.push((&c.host, Vec::new()));
+                hosts.len() - 1
+            }
+        };
+        if !hosts[at].1.contains(&c.env.as_str()) {
+            hosts[at].1.push(&c.env);
+        }
+    }
+    let named: Vec<String> = hosts
+        .iter()
+        .map(|(h, envs)| format!("{h}: {}", envs.join(", ")))
+        .collect();
+    format!(
+        "mcp keys: {} left as plain text in host configs ({}), run contexere vault adopt",
+        changes.len(),
+        named.join("; ")
+    )
 }
 
 #[derive(serde::Serialize)]
@@ -261,6 +314,11 @@ fn run_json(args: &[String]) -> anyhow::Result<()> {
         dev_env: crate::guard::secret_source::dev_env_paths(),
         mcp: super::has_flag(args, "--mcp")
             .then(|| super::doctor_mcp::probe_all(crate::guard::limits::MCP_PROBE_TIMEOUT)),
+        vault_backend: match crate::vault::backend() {
+            crate::vault::Backend::Keychain => "keychain",
+            crate::vault::Backend::File => "file",
+        },
+        plain_mcp_keys: plain_mcp_keys().map(|c| c.len()),
     };
 
     println!("{}", serde_json::to_string_pretty(&output)?);
@@ -635,6 +693,9 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         );
     }
 
+    println!("  {}", vault_line(crate::vault::backend()));
+    println!("  {}", mcp_keys_line(plain_mcp_keys().as_deref()));
+
     for path in crate::guard::secret_source::dev_env_paths() {
         println!(
             "  {:<15} {path} (listed; printable only inside a git work tree)",
@@ -829,5 +890,29 @@ mod tests {
             "  MCP tools:      25 of 25 advertised to claude_code \
              (CONTEXERE_MCP_TOOLS=all is set)"
         );
+    }
+
+    /// Names grouped by host, each env once, counted per entry (#1094).
+    #[test]
+    fn mcp_keys_line_names_hosts_and_envs_only() {
+        let change = |host: &str, env: &str| crate::vault::adopt::Change {
+            host: host.to_string(),
+            file: std::path::PathBuf::from("/x"),
+            project: None,
+            server: "s".to_string(),
+            env: env.to_string(),
+            key: String::new(),
+        };
+        let changes = [
+            change("Claude Code", "GITHUB_TOKEN"),
+            change("Claude Code", "GITHUB_TOKEN"),
+            change("Codex", "API_KEY"),
+        ];
+        assert_eq!(
+            super::mcp_keys_line(Some(&changes)),
+            "mcp keys: 3 left as plain text in host configs \
+             (Claude Code: GITHUB_TOKEN; Codex: API_KEY), run contexere vault adopt"
+        );
+        assert_eq!(super::mcp_keys_line(Some(&[])), "mcp keys: none");
     }
 }

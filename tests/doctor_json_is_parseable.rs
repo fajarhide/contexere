@@ -56,3 +56,44 @@ fn still_prints_the_report_without_json() {
         .unwrap_or_else(|| panic!("human doctor lost its per-agent report: {stdout:.200}"));
     assert!(row.contains("Full"), "row lost its tier: {row}");
 }
+
+/// A temp home with one literal MCP key: doctor counts it, prints no value, and
+/// creates no vault (#1094).
+#[cfg(unix)]
+#[test]
+fn counts_plain_mcp_keys_without_printing_them() {
+    const CANARY: &str = "canary-doctor-7c2d";
+    let home = tempfile::tempdir().expect("tmp");
+    let config = serde_json::json!({
+        "mcpServers": {"github": {"command": "npx", "args": ["-y", "@x/github"],
+            "env": {"GITHUB_TOKEN": CANARY}}}
+    });
+    std::fs::write(home.path().join(".claude.json"), config.to_string()).expect("write");
+    let out = Command::new(env!("CARGO_BIN_EXE_contexere"))
+        .args(["doctor", "--json"])
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join(".config"))
+        .env("CONTEXERE_CONFIG_HOME", home.path().join("cx-config"))
+        .env("CONTEXERE_DATA_HOME", home.path().join("cx-data"))
+        .env("CONTEXERE_DB_PATH", home.path().join("doctor.db"))
+        .env("CONTEXERE_VAULT_BACKEND", "file")
+        .env_remove("CONTEXERE_HOME")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .output()
+        .expect("doctor should run");
+    let said = |b: &[u8]| String::from_utf8_lossy(b).contains(CANARY);
+    assert!(
+        !said(&out.stdout) && !said(&out.stderr),
+        "doctor printed a value"
+    );
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("stdout is one JSON document");
+    assert_eq!(v["plain_mcp_keys"], 1, "{v}");
+    assert_eq!(v["vault_backend"], "file", "{v}");
+    assert!(
+        !home.path().join("cx-config/vault").exists(),
+        "doctor created the vault dir"
+    );
+}
