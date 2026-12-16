@@ -48,8 +48,9 @@ pub(crate) fn get_all(names: &[&str]) -> Result<Vec<String>> {
     get_all_in(&vault_dir(), names)
 }
 
-/// `set` with an identity the caller already unlocked: a command storing several
-/// keys unlocks once, not once per key.
+/// `set` with an identity the caller already unlocked, for adopt: a command storing
+/// several keys unlocks once, not once per key. It never replaces a different value,
+/// so a key set or rotated since adopt's plan is kept.
 pub(crate) fn set_with(
     id: &Identity,
     name: &str,
@@ -57,7 +58,7 @@ pub(crate) fn set_with(
     note: Option<&str>,
     used_by: &[String],
 ) -> Result<()> {
-    set_with_in(&vault_dir(), id, name, value, note, used_by)
+    set_with_in(&vault_dir(), id, name, value, note, used_by, false)
 }
 
 pub(crate) fn get_all_with(id: &Identity, names: &[&str]) -> Result<Vec<String>> {
@@ -105,7 +106,7 @@ pub fn set_in(
 ) -> Result<()> {
     check_name(name)?;
     let (id, _) = load_or_create_in(root)?;
-    set_with_in(root, &id, name, value, note, used_by)
+    set_with_in(root, &id, name, value, note, used_by, true)
 }
 
 pub(crate) fn set_with_in(
@@ -115,6 +116,7 @@ pub(crate) fn set_with_in(
     value: &str,
     note: Option<&str>,
     used_by: &[String],
+    replace: bool,
 ) -> Result<()> {
     check_name(name)?;
     let ciphertext = age::encrypt(&recipient(id), value.as_bytes())
@@ -123,6 +125,14 @@ pub(crate) fn set_with_in(
     let _lock = lock(root)?;
     // Index first: an unreadable index fails the set before the old key is replaced.
     let mut index = read_index(root)?;
+    if !replace && key_path(root, name).exists() {
+        let old = decrypt(id, name, &read_key(root, name)?)?;
+        if old != value {
+            bail!(
+                "vault key {name} changed since the plan was made; run `contexere vault adopt` again"
+            );
+        }
+    }
     write_atomic(&key_path(root, name), &ciphertext)?;
     let row = index.entry(name.to_string()).or_insert_with(|| KeyRow {
         name: name.to_string(),
@@ -447,7 +457,7 @@ mod tests {
         let (id, _) = load_or_create_in(&root).unwrap();
         LOADS.with(|n| n.set(0));
         for (name, value) in [("a", "va"), ("b", "vb"), ("c", "vc")] {
-            set_with_in(&root, &id, name, value, None, &["s".into()]).unwrap();
+            set_with_in(&root, &id, name, value, None, &["s".into()], false).unwrap();
         }
         assert_eq!(LOADS.with(|n| n.get()), 0, "set_with loaded the identity");
         let values = get_all_with_in(&root, &id, &["a", "b", "c"]).unwrap();
@@ -501,5 +511,22 @@ mod tests {
         std::fs::write(root.join("index.json"), "not json").expect("break the index");
         assert!(set_in(&root, "a", "new", None, &[]).is_err());
         assert!(get_in(&root, "a").expect("read") == "old", "value replaced");
+    }
+
+    #[test]
+    fn adopt_writes_never_replace_another_value() {
+        let (_home, root) = vault();
+        let (id, _) = load_or_create_in(&root).expect("identity");
+        set_in(&root, "a", "rotated", None, &[]).expect("first set");
+        let err = set_with_in(&root, &id, "a", "planned", None, &[], false)
+            .expect_err("replaced a changed key")
+            .to_string();
+        assert!(err.contains("adopt"), "{err}");
+        assert!(
+            get_in(&root, "a").expect("read") == "rotated",
+            "value replaced"
+        );
+        set_with_in(&root, &id, "a", "rotated", None, &["s".into()], false)
+            .expect("same value is kept");
     }
 }
