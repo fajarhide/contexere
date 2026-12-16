@@ -1741,6 +1741,49 @@ pub fn redact_sensitive_assignments(input: &str) -> Option<String> {
     (redacted > 0).then(|| format!("[CONTEXERE: {redacted} sensitive value(s) redacted]\n{out}"))
 }
 
+/// The variables the GitHub Actions runner sets on every job: paths, refs and ids,
+/// none of them a secret. `GITHUB_` stays a prefix pattern for anything else, such
+/// as `GITHUB_PAT`; hiding these hid the command a workflow script ran (#1281).
+const GITHUB_RUNNER_VARS: &[&str] = &[
+    "GITHUB_ACTION",
+    "GITHUB_ACTION_PATH",
+    "GITHUB_ACTION_REPOSITORY",
+    "GITHUB_ACTIONS",
+    "GITHUB_ACTOR",
+    "GITHUB_ACTOR_ID",
+    "GITHUB_API_URL",
+    "GITHUB_BASE_REF",
+    "GITHUB_ENV",
+    "GITHUB_EVENT_NAME",
+    "GITHUB_EVENT_PATH",
+    "GITHUB_GRAPHQL_URL",
+    "GITHUB_HEAD_REF",
+    "GITHUB_JOB",
+    "GITHUB_OUTPUT",
+    "GITHUB_PATH",
+    "GITHUB_REF",
+    "GITHUB_REF_NAME",
+    "GITHUB_REF_PROTECTED",
+    "GITHUB_REF_TYPE",
+    "GITHUB_REPOSITORY",
+    "GITHUB_REPOSITORY_ID",
+    "GITHUB_REPOSITORY_OWNER",
+    "GITHUB_REPOSITORY_OWNER_ID",
+    "GITHUB_RETENTION_DAYS",
+    "GITHUB_RUN_ATTEMPT",
+    "GITHUB_RUN_ID",
+    "GITHUB_RUN_NUMBER",
+    "GITHUB_SERVER_URL",
+    "GITHUB_SHA",
+    "GITHUB_STATE",
+    "GITHUB_STEP_SUMMARY",
+    "GITHUB_TRIGGERING_ACTOR",
+    "GITHUB_WORKFLOW",
+    "GITHUB_WORKFLOW_REF",
+    "GITHUB_WORKFLOW_SHA",
+    "GITHUB_WORKSPACE",
+];
+
 /// A key whose value must never be delivered, trimmed of indent and `export`.
 /// Per underscore segment, not substring: `PASSED`, `AUTHORS` and `MONKEYS`
 /// once lost their values (#408). A pattern ending in `_` is a prefix of the
@@ -1754,6 +1797,9 @@ fn is_sensitive_key(key: &str) -> bool {
         return false;
     }
     let upper = k.to_uppercase();
+    if GITHUB_RUNNER_VARS.contains(&upper.as_str()) {
+        return false;
+    }
     let segments: Vec<&str> = upper.split('_').filter(|s| !s.is_empty()).collect();
     let Some(first) = segments.first() else {
         return false;
@@ -2665,6 +2711,24 @@ mod tests {
         assert!(!redacted(line), "redacted: {line}");
         assert!(!redacted("GIT_ASKPASS=/usr/lib/git-core/askpass"));
         assert!(redacted("SSH_PASS=hunter2"));
+    }
+
+    /// The runner's path and ref variables are not credentials; a workflow line that
+    /// set one lost its value and the command after it (#1281).
+    #[test]
+    fn delivers_github_runner_variables_and_the_command_after_them() {
+        for line in [
+            r#"  GITHUB_STEP_SUMMARY="$tmp/body.md" run a b"#,
+            "GITHUB_STEP_SUMMARY=/tmp/x.md run a",
+            r#"  GITHUB_OUTPUT="$tmp/o" run a"#,
+            "export GITHUB_ENV=/home/runner/work/_temp/env",
+            "GITHUB_SHA=0cd749fc61c2b9a682d03741af585710510f1a07",
+        ] {
+            assert!(!redacted(line), "redacted: {line}");
+        }
+        assert!(redacted("GITHUB_TOKEN=ghx_notarealtokenvalue123"));
+        assert!(redacted("GITHUB_PAT=ghx_notarealtokenvalue123"));
+        assert!(redacted("GITHUB_APP_PRIVATE_KEY=Zq7Zq7Zq7Zq7Zq7Zq7"));
     }
 
     #[test]
