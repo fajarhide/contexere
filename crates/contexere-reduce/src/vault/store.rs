@@ -121,8 +121,9 @@ pub(crate) fn set_with_in(
         .map_err(|e| anyhow!("encrypting key {name}: {e}"))?;
 
     let _lock = lock(root)?;
-    write_atomic(&key_path(root, name), &ciphertext)?;
+    // Index first: an unreadable index fails the set before the old key is replaced.
     let mut index = read_index(root)?;
+    write_atomic(&key_path(root, name), &ciphertext)?;
     let row = index.entry(name.to_string()).or_insert_with(|| KeyRow {
         name: name.to_string(),
         note: String::new(),
@@ -491,5 +492,14 @@ mod tests {
         std::fs::create_dir(root.join("index.json")).unwrap();
         assert!(rm_in(&root, "a").is_err());
         assert!(root.join("a.age").exists(), "file deleted before the row");
+    }
+
+    #[test]
+    fn keeps_the_old_value_when_the_index_cannot_be_read() {
+        let (_home, root) = vault();
+        set_in(&root, "a", "old", None, &[]).expect("first set");
+        std::fs::write(root.join("index.json"), "not json").expect("break the index");
+        assert!(set_in(&root, "a", "new", None, &[]).is_err());
+        assert!(get_in(&root, "a").expect("read") == "old", "value replaced");
     }
 }
