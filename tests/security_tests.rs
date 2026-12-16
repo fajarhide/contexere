@@ -309,3 +309,16 @@ fn test_malicious_mcp_params_rejected() {
         validate_loop_context(Some("valid-loop-id"), Some("fix the tests"), Some(100_000)).is_ok()
     );
 }
+
+/// The agent can neither read the vault nor start `contexere run` itself (#1094).
+#[test]
+fn test_agent_cannot_reach_vault_keys() {
+    use contexere::guard::secret_source::{printed_source, runs_contexere_run};
+
+    assert!(printed_source("cat ~/.contexere/vault/identity", &[]).is_some());
+    assert!(printed_source("ls ~/.contexere/vault", &[]).is_none());
+    assert!(runs_contexere_run(
+        "contexere run --env T=vault:gh -- printenv T"
+    ));
+    assert!(!runs_contexere_run("contexere vault list"));
+}

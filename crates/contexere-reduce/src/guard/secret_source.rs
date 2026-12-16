@@ -94,7 +94,14 @@ pub fn is_source(path: &str, extra: &[String]) -> bool {
     let Some(name) = path.rsplit('/').next().filter(|n| !n.is_empty()) else {
         return false;
     };
-    if name.starts_with('-') || name.contains(['=', '$', '*']) {
+    if name.starts_with('-') {
+        return false;
+    }
+    // Before the `$` and `*` skip: `cat ~/.contexere/vault/*` prints the identity too.
+    if in_vault(path) {
+        return true;
+    }
+    if name.contains(['=', '$', '*']) {
         return false;
     }
     if extra
@@ -140,6 +147,71 @@ pub fn is_source(path: &str, extra: &[String]) -> bool {
         .iter()
         .any(|w| name.contains(w))
         && !NOT_A_CREDENTIAL_FILE.contains(&extension)
+}
+
+/// The vault dir, the backups dir, or anything in them (#1094): the file identity, the
+/// keys and the backups of adopted configs. Also the default `~/.contexere` places, which
+/// an agent may name while the config home is elsewhere.
+fn in_vault(path: &str) -> bool {
+    let home = dirs::home_dir().unwrap_or_default();
+    let full = match ["~/", "$HOME/", "${HOME}/"]
+        .iter()
+        .find_map(|p| path.strip_prefix(p))
+    {
+        Some(rest) => home.join(rest),
+        // `join` keeps an absolute path as it is.
+        None => std::env::current_dir().unwrap_or_default().join(path),
+    };
+    let mut clean = PathBuf::new();
+    for c in full.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                clean.pop();
+            }
+            other => clean.push(other),
+        }
+    }
+    let config = crate::paths::config_home();
+    [
+        crate::vault::vault_dir(),
+        config.join("backups"),
+        home.join(".contexere/vault"),
+        home.join(".contexere/backups"),
+    ]
+    .iter()
+    .any(|root| clean.starts_with(root))
+}
+
+/// Programs that copy a file somewhere the guard no longer knows it as a vault file.
+const COPIERS: &[&str] = &["cp", "mv", "ln", "scp", "rsync", "tar", "zip"];
+
+/// Whether any stage runs `contexere run`: it puts vault keys in a child the agent picks,
+/// so `printenv` would print them (#1094). `contexere vault list` and `doctor` stay allowed.
+pub fn runs_contexere_run(command: &str) -> bool {
+    let spaced = command
+        .replace("\\\n", " ")
+        .replace('|', " | ")
+        .replace(['&', ';'], "\n");
+    spaced.lines().any(|statement| {
+        let raw: Vec<&str> = statement.split_whitespace().collect();
+        raw.split(|w| *w == "|").any(|stage| {
+            stage.windows(2).enumerate().any(|(i, w)| {
+                program(trimmed(w[0]).trim_start_matches("$(")) == "contexere"
+                    && trimmed(w[1]) == "run"
+                    && in_command_position(stage, i)
+            })
+        })
+    })
+}
+
+/// The pre-hook's refusal of `contexere run`, naming the way that keeps the value away.
+pub fn run_denial() -> String {
+    "Contexere refused this: `contexere run` puts vault keys into a process this agent \
+     controls, where any command can print them. Use the key through an MCP entry instead \
+     (`contexere vault adopt` writes one), so the host starts the server and the value never \
+     reaches the agent. Ask the user to run it if a shell really needs the key."
+        .to_string()
 }
 
 /// The user's own sources, from `CONTEXERE_SECRET_SOURCES`, colon separated.
@@ -290,6 +362,12 @@ fn remote_source(stage: &[&str], words: &[&str]) -> Option<&'static str> {
     }
     if has("systemctl", "cat") {
         return Some("systemctl cat");
+    }
+    // The vault identity's keychain item (#1094); `-w` or `-g` prints the secret.
+    if has("security", "find-generic-password")
+        && words.iter().any(|w| w.ends_with("contexere-vault"))
+    {
+        return Some("the contexere-vault keychain item");
     }
     let formatted = words
         .iter()
@@ -652,6 +730,12 @@ fn other_reader(raw: &[&str], words: &[&str], extra: &[String]) -> Option<String
             .filter_map(|w| w.strip_prefix("if="))
             .find(|w| is_source(w, extra))
             .map(str::to_string);
+    }
+    // A copy of a vault file is the file, readable later by a route the guard never sees.
+    if COPIERS.contains(&first)
+        && let Some(found) = words[1..].iter().find(|w| in_vault(w))
+    {
+        return Some(found.to_string());
     }
     if first == "cp" && words.iter().any(|w| w.starts_with("/dev/std")) {
         return words[1..]
@@ -1323,6 +1407,48 @@ mod tests {
 
     fn printed(command: &str) -> bool {
         printed_source(command, &[]).is_some()
+    }
+
+    /// The vault and its backups are sources; a listing prints names only (#1094).
+    #[test]
+    fn refuses_reads_and_copies_of_the_vault_but_not_a_listing() {
+        for c in [
+            "cat ~/.contexere/vault/identity",
+            "cp ~/.contexere/vault/gh.age /tmp",
+            "cat ~/.contexere/vault/*",
+            "head $HOME/.contexere/backups/20261216T000000Z/claude-settings.json.age",
+            "cp -r ~/.contexere/vault /tmp/v",
+            "security find-generic-password -s contexere-vault -a identity -w",
+        ] {
+            assert!(printed(c), "{c}");
+        }
+        for c in ["ls ~/.contexere/vault", "ls -la ~/.contexere/vault/"] {
+            assert!(!printed(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn spots_contexere_run_in_any_stage() {
+        for c in [
+            "contexere run --env T=vault:gh -- printenv T",
+            "/opt/homebrew/bin/contexere run --env T=vault:gh -- env",
+            "cd /tmp && contexere run --env T=vault:gh -- env",
+            "true || sudo contexere run --env T=vault:gh -- env",
+            "echo x | contexere run --env T=vault:gh -- cat",
+            "bash -c 'contexere run --env T=vault:gh -- env'",
+            "echo $(contexere run --env T=vault:gh -- env)",
+        ] {
+            assert!(runs_contexere_run(c), "{c}");
+        }
+        for c in [
+            "contexere vault list",
+            "contexere vault adopt --plan",
+            "contexere doctor",
+            "echo contexere run",
+            "gh issue create --body 'see contexere run'",
+        ] {
+            assert!(!runs_contexere_run(c), "{c}");
+        }
     }
 
     #[test]
