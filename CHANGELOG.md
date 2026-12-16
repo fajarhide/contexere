@@ -8,6 +8,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.5] - 2026-12-16
+
+### Changed
+- **A release waits for a macOS runner twice instead of four times (#1283)**: on a push to
+  `main`, `cargo test (macos-latest)` and `tauri build (macos-latest)` are skipped when the
+  pushed tree is the tree of a merged PR head where that same check already passed. A small
+  ubuntu job decides this from the GitHub API, and any doubt (no PR, a different tree, a
+  failed check, an API error) runs the macOS job as before. `Preview binary` no longer runs on
+  every push to `release/**`; start it with `gh workflow run preview-binary.yml`. Cutting 0.9.4
+  had queued for macOS on the PR, on `main`, for the preview and at the tag.
+- **`brew upgrade fajarhide/tap/contexere` now updates the desktop app too, on Apple silicon (#1284)**:
+  the formula installs `Contexere.app` beside the CLI from a new release asset,
+  `contexere-desktop-v<version>-aarch64-apple-darwin.app.tar.gz`, and `contexere app` opens it.
+  Before, the app came only from the `contexere-desktop` cask, and a cask upgrade never moves
+  its formula: on a scratch Homebrew 7.0.21, `brew upgrade --cask` took the app from 0.9.3 to
+  0.9.4 and left the CLI on 0.9.3. With the formula carrying the app, one upgrade took both
+  from 0.9.3 to 0.9.4. The app ships as a tarball because Homebrew's build sandbox cannot
+  mount a `.dmg` (`hdiutil: attach failed`). The cask still works for an app in `/Applications`;
+  if you have both, `brew uninstall --cask fajarhide/tap/contexere-desktop` keeps one copy.
+
+### Fixed
+- **Workflow scripts that set `GITHUB_STEP_SUMMARY` or `GITHUB_OUTPUT` are delivered whole (#1281)**:
+  the `GITHUB_` prefix marked every runner variable as a credential, so
+  `GITHUB_STEP_SUMMARY="$tmp/body.md" run a b` came back as `GITHUB_STEP_SUMMARY="[REDACTED]"`
+  and an unquoted one lost the command after it too. The variables the Actions runner sets on
+  every job (paths, refs, run ids, `GITHUB_SHA` and the rest of its documented list) are no
+  longer credential names. Any other `GITHUB_` name, such as `GITHUB_PAT`, is still hidden, and
+  so is `GITHUB_TOKEN`.
+
 ## [0.9.4] - 2026-12-15
 
 ### Added
