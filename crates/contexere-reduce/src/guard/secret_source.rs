@@ -201,7 +201,7 @@ const COPIERS: &[&str] = &["cp", "mv", "ln", "scp", "rsync", "tar", "zip"];
 /// so `printenv` would print them (#1094). `contexere vault list` and `doctor` stay allowed.
 pub fn runs_contexere_run(command: &str) -> bool {
     // Every Bash and MCP run call comes through here.
-    if !command.contains("contexere") {
+    if !unquoted(command).contains("contexere") {
         return false;
     }
     let command = without_data_heredocs(&command.replace("\\\n", " "));
@@ -242,11 +242,18 @@ pub fn runs_contexere_run(command: &str) -> bool {
             .split_whitespace()
             .collect();
         stage.windows(2).enumerate().any(|(i, w)| {
-            program(trimmed(w[0]).trim_start_matches("$(")) == "contexere"
-                && trimmed(w[1]) == "run"
+            program(trimmed(&unquoted(w[0])).trim_start_matches("$(")) == "contexere"
+                && unquoted(w[1]) == "run"
                 && in_command_position(&stage, i)
         })
     })
+}
+
+/// A word as the shell runs it after quote removal: `r""un` and `r\un` both run `run`.
+fn unquoted(word: &str) -> String {
+    word.chars()
+        .filter(|c| !matches!(c, '"' | '\'' | '\\'))
+        .collect()
 }
 
 /// The pre-hook's refusal of `contexere run`, naming the way that keeps the value away.
@@ -1505,6 +1512,9 @@ mod tests {
             "bash -c 'contexere run --env T=vault:gh -- env'",
             "echo $(contexere run --env T=vault:gh -- env)",
             "bash -c \"true; contexere run --env T=vault:gh -- env\"",
+            "contexere r\"\"un --env T=vault:gh -- printenv T",
+            "con''texere run --env T=vault:gh -- env",
+            "contexere r\\un --env T=vault:gh -- env",
         ] {
             assert!(runs_contexere_run(c), "{c}");
         }

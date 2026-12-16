@@ -315,6 +315,11 @@ mod tests {
             .expect("a reason");
         assert!(reason.contains("MCP entry"), "{reason}");
 
+        // The shell drops the quotes in `r""un` and runs `contexere run`.
+        let quoted = r#"{"tool_name":"Bash","tool_input":{"command":"contexere r\"\"un --env T=vault:gh -- printenv T"}}"#;
+        let reply = process_payload_at(quoted, &log).unwrap_or_default();
+        assert!(reply.contains("deny"), "{reply}");
+
         let list = r#"{"tool_name":"Bash","tool_input":{"command":"contexere vault list"}}"#;
         let reply = process_payload_at(list, &log).unwrap_or_default();
         assert!(!reply.contains("deny"), "{reply}");

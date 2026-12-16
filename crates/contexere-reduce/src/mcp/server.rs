@@ -1777,13 +1777,13 @@ mod tests {
         let store =
             Arc::new(Store::open_path(&dir.path().join("omni.db")).expect("open the test store"));
         let timeout = std::time::Duration::from_secs(5);
-        let out = run_with_timeout(
+        for cmd in [
             "contexere run --env T=vault:gh -- printenv T",
-            store,
-            None,
-            timeout,
-        );
-        assert!(out.contains("MCP entry"), "{out}");
+            "contexere r\"\"un --env T=vault:gh -- printenv T",
+        ] {
+            let out = run_with_timeout(cmd, store.clone(), None, timeout);
+            assert!(out.contains("MCP entry"), "{out}");
+        }
     }
 
     #[cfg(unix)]
