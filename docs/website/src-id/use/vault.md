@@ -73,7 +73,10 @@ yang perlu dipindah dengan tangan:
   membuang komentar.
 - kunci di argumen perintah, misalnya `--token NILAI`.
 - header di server jarak jauh. Contexere belum bisa menyuntikkan ke header.
-- berkas konfigurasi yang tidak bisa diurai.
+
+Berkas konfigurasi yang tidak bisa diurai juga dibiarkan. `contexere doctor` tidak bisa
+menghitung kunci di dalamnya, jadi ia melaporkan
+`mcp keys: unknown, a host config could not be read (<host>)`.
 
 Untuk memindahkannya dengan tangan, jalankan `contexere vault set <nama>`, lalu ubah entri
 agar jalan lewat `contexere run --env NAME=vault:<nama> -- <perintah lama> <argumen lama>`
@@ -94,7 +97,7 @@ konfigurasi. Jalankan di terminal Anda sendiri. Guard menolak agent membaca ini.
 
 Dengan penyimpanan berkas:
 
-```sh
+```bash
 age -d -i ~/.contexere/vault/identity ~/.contexere/backups/<timestamp>/<host>-<berkas>.age > <berkas>
 ```
 
@@ -102,7 +105,7 @@ Dengan penyimpanan keychain, identitas langsung mengalir dari keychain ke `age` 
 pernah menyentuh disk:
 
 <!-- restore command checked in Task 9 -->
-```sh
+```bash
 age -d -i <(security find-generic-password -s contexere-vault -a identity -w) ~/.contexere/backups/<timestamp>/<host>-<berkas>.age > <berkas>
 ```
 

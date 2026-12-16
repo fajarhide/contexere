@@ -72,7 +72,9 @@ hand:
   comments.
 - a key in the command's arguments, such as `--token VALUE`.
 - a header on a remote server. Contexere cannot inject into a header yet.
-- a config file that does not parse.
+
+A config file that does not parse is left alone too. `contexere doctor` cannot count the keys
+in it, so it reports `mcp keys: unknown, a host config could not be read (<host>)`.
 
 To handle one by hand, run `contexere vault set <name>`, then change the entry to start
 through `contexere run --env NAME=vault:<name> -- <old command> <old args>` and delete the
@@ -94,7 +96,7 @@ reads.
 
 With the file backend:
 
-```sh
+```bash
 age -d -i ~/.contexere/vault/identity ~/.contexere/backups/<timestamp>/<host>-<file>.age > <file>
 ```
 
@@ -102,7 +104,7 @@ With the keychain backend, the identity goes straight from the keychain into `ag
 touches the disk:
 
 <!-- restore command checked in Task 9 -->
-```sh
+```bash
 age -d -i <(security find-generic-password -s contexere-vault -a identity -w) ~/.contexere/backups/<timestamp>/<host>-<file>.age > <file>
 ```
 
