@@ -2,10 +2,10 @@ name: Preview binary
 
 # A `contexere` for Apple silicon from a release branch, to try a release before
 # its tag (#1184). An artifact only: no release, no tag, nothing the installers
-# or `contexere update` can see.
+# or `contexere update` can see. Run by hand with
+# `gh workflow run preview-binary.yml --ref release/x.y.z`: it is not a gate, and on
+# every push it queued for a macOS runner nobody was waiting for (#1283).
 on:
-  push:
-    branches: ["release/**"]
   workflow_dispatch:
 
 concurrency:
