@@ -82,25 +82,29 @@ dan hapus nilai literalnya dari berkas.
 ### Memulihkan cadangan
 
 Setiap adopt yang mengubah berkas menulis berkas lamanya ke
-`~/.contexere/backups/<timestamp>/<host>-<berkas>.age`. Cadangan itu dienkripsi ke identitas
-vault Anda, karena salinan biasa akan menjadi kunci di disk lagi.
+`~/.contexere/backups/<timestamp>/<host>-<berkas>.age`. `<host>` adalah nama host dalam huruf
+kecil, dengan setiap karakter di luar `a-z` dan `0-9` diganti `-` (Claude Code menjadi
+`claude-code`), dan `<berkas>` adalah nama berkas konfigurasinya sendiri, misalnya
+`mcp.json`. Cadangan itu dienkripsi ke identitas vault Anda, karena salinan biasa akan
+menjadi kunci di disk lagi.
 
 Contexere tidak punya perintah pemulihan. Untuk memulihkan, buka dengan alat
-[`age`](https://github.com/FiloSottile/age) dan identitas vault, lalu taruh hasilnya di atas
-konfigurasi:
+[`age`](https://github.com/FiloSottile/age) dan identitas vault, lalu tulis hasilnya di atas
+konfigurasi. Jalankan di terminal Anda sendiri. Guard menolak agent membaca ini.
+
+Dengan penyimpanan berkas:
 
 ```sh
 age -d -i ~/.contexere/vault/identity ~/.contexere/backups/<timestamp>/<host>-<berkas>.age > <berkas>
 ```
 
-Itu bekerja kalau identitasnya berupa berkas. Kalau ada di keychain (lihat di bawah), tulis
-dulu ke berkas sementara dari terminal Anda sendiri, lalu hapus berkas itu sesudahnya:
+Dengan penyimpanan keychain, identitas langsung mengalir dari keychain ke `age` dan tidak
+pernah menyentuh disk:
 
+<!-- restore command checked in Task 9 -->
 ```sh
-security find-generic-password -s contexere-vault -a identity -w > /tmp/cx-identity
+age -d -i <(security find-generic-password -s contexere-vault -a identity -w) ~/.contexere/backups/<timestamp>/<host>-<berkas>.age > <berkas>
 ```
-
-Guard menolak agent membaca ini, jadi jalankan sendiri.
 
 ## Di mana kunci disimpan
 

@@ -81,25 +81,30 @@ literal from the file.
 ### Restore a backup
 
 Each adopt that changes a file writes the old file to
-`~/.contexere/backups/<timestamp>/<host>-<file>.age`. The backup is encrypted to your vault
-identity, because a plain copy would be a key on disk again.
+`~/.contexere/backups/<timestamp>/<host>-<file>.age`. `<host>` is the host name in
+lowercase with every character outside `a-z` and `0-9` turned into `-` (Claude Code
+becomes `claude-code`), and `<file>` is the config's own file name, such as `mcp.json`. The
+backup is encrypted to your vault identity, because a plain copy would be a key on disk
+again.
 
 Contexere has no restore command. To restore one, decrypt it with the
-[`age`](https://github.com/FiloSottile/age) tool and the vault identity, then put the result
-back over the config:
+[`age`](https://github.com/FiloSottile/age) tool and the vault identity, and write the
+result over the config. Run these in your own terminal. The guard refuses an agent these
+reads.
+
+With the file backend:
 
 ```sh
 age -d -i ~/.contexere/vault/identity ~/.contexere/backups/<timestamp>/<host>-<file>.age > <file>
 ```
 
-That works where the identity is a file. If it is in the keychain (see below), first write
-it to a temporary file from your own terminal, and delete the file after:
+With the keychain backend, the identity goes straight from the keychain into `age` and never
+touches the disk:
 
+<!-- restore command checked in Task 9 -->
 ```sh
-security find-generic-password -s contexere-vault -a identity -w > /tmp/cx-identity
+age -d -i <(security find-generic-password -s contexere-vault -a identity -w) ~/.contexere/backups/<timestamp>/<host>-<file>.age > <file>
 ```
-
-The guard refuses an agent these reads, so run them yourself.
 
 ## Where the keys live
 
