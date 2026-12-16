@@ -57,8 +57,27 @@ fn still_prints_the_report_without_json() {
     assert!(row.contains("Full"), "row lost its tier: {row}");
 }
 
-/// A temp home with one literal MCP key: doctor counts it, prints no value, and
-/// creates no vault (#1094).
+/// `doctor` run on a temp home, isolated from the developer's own configs.
+#[cfg(unix)]
+fn doctor_in(home: &std::path::Path, args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_contexere"))
+        .args(args)
+        .current_dir(home)
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("CONTEXERE_CONFIG_HOME", home.join("cx-config"))
+        .env("CONTEXERE_DATA_HOME", home.join("cx-data"))
+        .env("CONTEXERE_DB_PATH", home.join("doctor.db"))
+        .env("CONTEXERE_VAULT_BACKEND", "file")
+        .env_remove("CONTEXERE_HOME")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("CODEX_HOME")
+        .output()
+        .expect("doctor should run")
+}
+
+/// A temp home with one adoptable literal MCP key and one in args: doctor counts
+/// both, prints no value, and creates no vault (#1094).
 #[cfg(unix)]
 #[test]
 fn counts_plain_mcp_keys_without_printing_them() {
@@ -66,23 +85,11 @@ fn counts_plain_mcp_keys_without_printing_them() {
     let home = tempfile::tempdir().expect("tmp");
     let config = serde_json::json!({
         "mcpServers": {"github": {"command": "npx", "args": ["-y", "@x/github"],
-            "env": {"GITHUB_TOKEN": CANARY}}}
+            "env": {"GITHUB_TOKEN": CANARY}},
+            "search": {"command": "npx", "args": ["-y", "@x/search", "--api-token", CANARY]}}
     });
     std::fs::write(home.path().join(".claude.json"), config.to_string()).expect("write");
-    let out = Command::new(env!("CARGO_BIN_EXE_contexere"))
-        .args(["doctor", "--json"])
-        .current_dir(home.path())
-        .env("HOME", home.path())
-        .env("XDG_CONFIG_HOME", home.path().join(".config"))
-        .env("CONTEXERE_CONFIG_HOME", home.path().join("cx-config"))
-        .env("CONTEXERE_DATA_HOME", home.path().join("cx-data"))
-        .env("CONTEXERE_DB_PATH", home.path().join("doctor.db"))
-        .env("CONTEXERE_VAULT_BACKEND", "file")
-        .env_remove("CONTEXERE_HOME")
-        .env_remove("CLAUDE_CONFIG_DIR")
-        .env_remove("CODEX_HOME")
-        .output()
-        .expect("doctor should run");
+    let out = doctor_in(home.path(), &["doctor", "--json"]);
     let said = |b: &[u8]| String::from_utf8_lossy(b).contains(CANARY);
     assert!(
         !said(&out.stdout) && !said(&out.stderr),
@@ -91,9 +98,29 @@ fn counts_plain_mcp_keys_without_printing_them() {
     let v: serde_json::Value =
         serde_json::from_slice(&out.stdout).expect("stdout is one JSON document");
     assert_eq!(v["plain_mcp_keys"], 1, "{v}");
+    assert_eq!(v["plain_mcp_keys_by_hand"], 1, "{v}");
     assert_eq!(v["vault_backend"], "file", "{v}");
     assert!(
         !home.path().join("cx-config/vault").exists(),
         "doctor created the vault dir"
+    );
+}
+
+/// A config that does not parse makes the count unknown, never `none` (#1094 review).
+#[cfg(unix)]
+#[test]
+fn an_unparseable_config_makes_the_count_unknown() {
+    let home = tempfile::tempdir().expect("tmp");
+    std::fs::write(home.path().join(".claude.json"), "{\"mcpServers\": {").expect("write");
+    let out = doctor_in(home.path(), &["doctor", "--json"]);
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).expect("stdout is one JSON document");
+    assert!(v["plain_mcp_keys"].is_null(), "{v}");
+    assert!(v["plain_mcp_keys_by_hand"].is_null(), "{v}");
+    let text = doctor_in(home.path(), &["doctor"]);
+    let text = String::from_utf8_lossy(&text.stdout);
+    assert!(
+        text.contains("mcp keys: unknown, a host config could not be read (Claude Code)"),
+        "{text}"
     );
 }
