@@ -64,10 +64,6 @@ pub(crate) fn get_all_with(id: &Identity, names: &[&str]) -> Result<Vec<String>>
     get_all_with_in(&vault_dir(), id, names)
 }
 
-pub fn find_by_value(value: &str) -> Result<Option<String>> {
-    find_by_value_in(&vault_dir(), value)
-}
-
 pub fn record_use(name: &str, program: &str) {
     record_use_in(&vault_dir(), name, program)
 }
@@ -201,24 +197,6 @@ fn decrypt_all(id: &Identity, names: &[&str], ciphertexts: Vec<Vec<u8>>) -> Resu
         .zip(ciphertexts)
         .map(|(name, ciphertext)| decrypt(id, name, &ciphertext))
         .collect()
-}
-
-/// A key that cannot be read or decrypted (corrupt, or encrypted to another
-/// identity) is skipped, so one bad file does not hide the rest of the vault.
-pub fn find_by_value_in(root: &Path, value: &str) -> Result<Option<String>> {
-    let names: Vec<String> = read_index(root)?
-        .into_keys()
-        .filter(|name| valid_name(name))
-        .collect();
-    if names.is_empty() {
-        return Ok(None);
-    }
-    let (id, _) = load_in(root)?;
-    Ok(names.into_iter().find(|name| {
-        read_key(root, name)
-            .and_then(|ciphertext| decrypt(&id, name, &ciphertext))
-            .is_ok_and(|plain| plain == value)
-    }))
 }
 
 /// No lock: many MCP servers may start at once, and an O_APPEND write of one
@@ -432,18 +410,6 @@ mod tests {
     }
 
     #[test]
-    fn find_by_value_matches_exactly() {
-        let (_home, root) = vault();
-        assert_eq!(find_by_value_in(&root, "tok-1").unwrap(), None);
-        set_in(&root, "a", "tok-1", None, &[]).unwrap();
-        set_in(&root, "b", "tok-12", None, &[]).unwrap();
-        assert_eq!(find_by_value_in(&root, "tok-1").unwrap(), Some("a".into()));
-        assert_eq!(find_by_value_in(&root, "tok-12").unwrap(), Some("b".into()));
-        assert_eq!(find_by_value_in(&root, "tok-").unwrap(), None);
-        assert_eq!(find_by_value_in(&root, "tok-1 ").unwrap(), None);
-    }
-
-    #[test]
     fn set_replaces_value_and_note() {
         let (_home, root) = vault();
         set_in(&root, "a", "old", Some("first"), &["x".into()]).unwrap();
@@ -525,32 +491,5 @@ mod tests {
         std::fs::create_dir(root.join("index.json")).unwrap();
         assert!(rm_in(&root, "a").is_err());
         assert!(root.join("a.age").exists(), "file deleted before the row");
-    }
-
-    #[test]
-    fn find_by_value_skips_foreign_key() {
-        let (_home, root) = vault();
-        set_in(&root, "0bad", "x", None, &[]).unwrap();
-        set_in(&root, "0gone", "x", None, &[]).unwrap();
-        set_in(&root, "a", "tok-a", None, &[]).unwrap();
-        std::fs::write(root.join("0bad.age"), b"junk, not age").unwrap();
-        std::fs::remove_file(root.join("0gone.age")).unwrap();
-        assert_eq!(find_by_value_in(&root, "tok-a").unwrap(), Some("a".into()));
-        assert_eq!(find_by_value_in(&root, "absent").unwrap(), None);
-    }
-
-    #[test]
-    fn find_by_value_ignores_bad_index_names() {
-        let (home, root) = vault();
-        set_in(&root, "evil", "tok-x", None, &[]).unwrap();
-        // A hand-edited index row pointing outside the vault dir.
-        std::fs::rename(root.join("evil.age"), home.path().join("evil.age")).unwrap();
-        let index = std::fs::read_to_string(root.join("index.json")).unwrap();
-        std::fs::write(
-            root.join("index.json"),
-            index.replace("\"evil\"", "\"../evil\""),
-        )
-        .unwrap();
-        assert_eq!(find_by_value_in(&root, "tok-x").unwrap(), None);
     }
 }

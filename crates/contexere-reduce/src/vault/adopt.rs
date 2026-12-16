@@ -124,6 +124,10 @@ fn holder(entry: &Value) -> &Value {
 
 /// `$NAME` or `${...}`: the host fills it in, so there is no key to move.
 fn is_reference(value: &str) -> bool {
+    // VS Code's `Bearer ${input:token}` puts a reference inside a longer value.
+    if value.contains("${") {
+        return true;
+    }
     let Some(rest) = value.strip_prefix('$') else {
         return false;
     };
@@ -547,6 +551,7 @@ mod tests {
             "$T",
             "$A_1",
             "",
+            "prefix-${input:x}",
         ] {
             assert!(!is_literal(v), "{v}");
         }

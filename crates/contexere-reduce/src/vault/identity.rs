@@ -24,15 +24,6 @@ pub enum Backend {
     File,
 }
 
-impl Backend {
-    pub fn label(&self) -> &'static str {
-        match self {
-            Self::Keychain => "keychain",
-            Self::File => "file (mode 600, weaker)",
-        }
-    }
-}
-
 pub fn vault_dir() -> PathBuf {
     crate::paths::config_home().join("vault")
 }
