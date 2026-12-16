@@ -1,10 +1,12 @@
 //! `contexere vault adopt` (#1094): literal keys in the hosts' MCP configs move into
 //! the vault, and each entry starts through `contexere run` instead. `plan` only
 //! reads, so `doctor` can call it; `apply` stores, checks, backs up, then rewrites.
+//! Neither unlocks the vault: the caller does it once and hands the identity in.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use age::x25519::Identity;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::Value;
 
@@ -191,7 +193,9 @@ struct Found {
     value: String,
 }
 
-pub fn plan() -> Result<(Vec<Change>, Vec<Skipped>)> {
+/// With `reuse`, a value already in the vault keeps its key; `None` (doctor) never
+/// touches the identity, and names already taken are avoided either way.
+pub fn plan(reuse: Option<&Identity>) -> Result<(Vec<Change>, Vec<Skipped>)> {
     let mut found = Vec::new();
     let mut skipped = Vec::new();
     for c in configs() {
@@ -247,17 +251,16 @@ pub fn plan() -> Result<(Vec<Change>, Vec<Skipped>)> {
         return Ok((Vec::new(), skipped));
     }
     let names: Vec<String> = store::list()?.into_iter().map(|r| r.name).collect();
-    Ok((name_keys(found, &names, existing_values(&names)), skipped))
+    let existing = reuse
+        .map(|id| existing_values(id, &names))
+        .unwrap_or_default();
+    Ok((name_keys(found, &names, existing), skipped))
 }
 
-/// The vault's keys by value, for reuse. Empty when the vault is locked or absent:
-/// `plan` never creates an identity, and names already taken are avoided anyway.
-fn existing_values(names: &[String]) -> HashMap<String, String> {
-    if names.is_empty() {
-        return HashMap::new();
-    }
+/// The vault's keys by value. Empty when a key cannot be read.
+fn existing_values(id: &Identity, names: &[String]) -> HashMap<String, String> {
     let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-    store::get_all(&refs)
+    store::get_all_with(id, &refs)
         .map(|values| values.into_iter().zip(names.iter().cloned()).collect())
         .unwrap_or_default()
 }
@@ -322,7 +325,7 @@ pub(super) fn slug(text: &str, max: usize) -> String {
 }
 
 /// The plan's values, read again from the files: the plan itself holds none.
-pub fn apply(plan: &[Change]) -> Result<()> {
+pub fn apply(plan: &[Change], identity: &Identity) -> Result<()> {
     if plan.is_empty() {
         return Ok(());
     }
@@ -377,12 +380,11 @@ pub fn apply(plan: &[Change]) -> Result<()> {
         rewrites.push((*path, text.as_str(), new));
     }
 
-    let (identity, _) = super::load_or_create()?;
     for (key, value) in &values {
-        store::set(key, value, None, &used_by[key])?;
+        store::set_with(identity, key, value, None, &used_by[key])?;
     }
     let names: Vec<&str> = values.keys().copied().collect();
-    let back = store::get_all(&names)?;
+    let back = store::get_all_with(identity, &names)?;
     if !back.iter().eq(values.values()) {
         bail!(
             "a key read back from the vault does not match what was stored; no config was changed"
@@ -398,7 +400,7 @@ pub fn apply(plan: &[Change]) -> Result<()> {
     for (path, old, _) in &rewrites {
         write::backup(
             &backups,
-            &identity,
+            identity,
             host_of(path).unwrap_or("host"),
             path,
             old,

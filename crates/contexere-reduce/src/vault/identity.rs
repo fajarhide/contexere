@@ -61,8 +61,16 @@ pub fn backend_in(root: &Path) -> Backend {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Identity loads on this test's thread, so a test can hold a caller to one unlock.
+    pub(crate) static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Never creates anything: no identity yet is an error.
 pub fn load_in(root: &Path) -> Result<(Identity, Backend)> {
+    #[cfg(test)]
+    LOADS.with(|n| n.set(n.get() + 1));
     let backend = backend_in(root);
     match find(root, backend)? {
         Some(id) => Ok((id, backend)),
@@ -72,6 +80,8 @@ pub fn load_in(root: &Path) -> Result<(Identity, Backend)> {
 }
 
 pub fn load_or_create_in(root: &Path) -> Result<(Identity, Backend)> {
+    #[cfg(test)]
+    LOADS.with(|n| n.set(n.get() + 1));
     std::fs::create_dir_all(root).with_context(|| format!("creating {}", root.display()))?;
     crate::paths::restrict_to_owner(root)?;
     // Two processes must not both see "none yet" and each make an identity: the

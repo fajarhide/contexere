@@ -48,6 +48,22 @@ pub(crate) fn get_all(names: &[&str]) -> Result<Vec<String>> {
     get_all_in(&vault_dir(), names)
 }
 
+/// `set` with an identity the caller already unlocked: a command storing several
+/// keys unlocks once, not once per key.
+pub(crate) fn set_with(
+    id: &Identity,
+    name: &str,
+    value: &str,
+    note: Option<&str>,
+    used_by: &[String],
+) -> Result<()> {
+    set_with_in(&vault_dir(), id, name, value, note, used_by)
+}
+
+pub(crate) fn get_all_with(id: &Identity, names: &[&str]) -> Result<Vec<String>> {
+    get_all_with_in(&vault_dir(), id, names)
+}
+
 pub fn find_by_value(value: &str) -> Result<Option<String>> {
     find_by_value_in(&vault_dir(), value)
 }
@@ -93,7 +109,19 @@ pub fn set_in(
 ) -> Result<()> {
     check_name(name)?;
     let (id, _) = load_or_create_in(root)?;
-    let ciphertext = age::encrypt(&recipient(&id), value.as_bytes())
+    set_with_in(root, &id, name, value, note, used_by)
+}
+
+pub(crate) fn set_with_in(
+    root: &Path,
+    id: &Identity,
+    name: &str,
+    value: &str,
+    note: Option<&str>,
+    used_by: &[String],
+) -> Result<()> {
+    check_name(name)?;
+    let ciphertext = age::encrypt(&recipient(id), value.as_bytes())
         .map_err(|e| anyhow!("encrypting key {name}: {e}"))?;
 
     let _lock = lock(root)?;
@@ -148,22 +176,30 @@ pub fn list_in(root: &Path) -> Result<Vec<KeyRow>> {
 /// once: a missing key fails without touching the keychain, and N keys cost one
 /// keychain access, not N prompts.
 pub(crate) fn get_all_in(root: &Path, names: &[&str]) -> Result<Vec<String>> {
-    for name in names {
-        check_name(name)?;
-    }
-    let ciphertexts = names
-        .iter()
-        .map(|name| read_key(root, name))
-        .collect::<Result<Vec<_>>>()?;
-    #[cfg(test)]
-    tests::LOADS.with(|n| n.set(n.get() + 1));
+    let ciphertexts = read_all(root, names)?;
     // The load error is dropped: it can name keychain internals or paths.
     let (id, _) =
         load_in(root).map_err(|_| anyhow!("the vault cannot be unlocked on this machine"))?;
+    decrypt_all(&id, names, ciphertexts)
+}
+
+pub(crate) fn get_all_with_in(root: &Path, id: &Identity, names: &[&str]) -> Result<Vec<String>> {
+    let ciphertexts = read_all(root, names)?;
+    decrypt_all(id, names, ciphertexts)
+}
+
+fn read_all(root: &Path, names: &[&str]) -> Result<Vec<Vec<u8>>> {
+    for name in names {
+        check_name(name)?;
+    }
+    names.iter().map(|name| read_key(root, name)).collect()
+}
+
+fn decrypt_all(id: &Identity, names: &[&str], ciphertexts: Vec<Vec<u8>>) -> Result<Vec<String>> {
     names
         .iter()
         .zip(ciphertexts)
-        .map(|(name, ciphertext)| decrypt(&id, name, &ciphertext))
+        .map(|(name, ciphertext)| decrypt(id, name, &ciphertext))
         .collect()
 }
 
@@ -307,10 +343,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    thread_local! {
-        /// Identity loads by `get_all_in` on this test's thread.
-        pub(super) static LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    }
+    use crate::vault::identity::LOADS;
 
     fn get_in(root: &Path, name: &str) -> Result<String> {
         get_all_in(root, &[name]).map(|mut v| v.remove(0))
@@ -438,6 +471,22 @@ mod tests {
         let err = get_all_in(&root, &["a", "nope"]).unwrap_err().to_string();
         assert!(err.contains("nope"), "{err}");
         assert_eq!(LOADS.with(|n| n.get()), 0);
+    }
+
+    /// adopt stores and reads back K keys on one unlock (#1094 review).
+    #[test]
+    fn the_with_variants_never_load_the_identity() {
+        let (_home, root) = vault();
+        let (id, _) = load_or_create_in(&root).unwrap();
+        LOADS.with(|n| n.set(0));
+        for (name, value) in [("a", "va"), ("b", "vb"), ("c", "vc")] {
+            set_with_in(&root, &id, name, value, None, &["s".into()]).unwrap();
+        }
+        assert_eq!(LOADS.with(|n| n.get()), 0, "set_with loaded the identity");
+        let values = get_all_with_in(&root, &id, &["a", "b", "c"]).unwrap();
+        assert!(values == ["va", "vb", "vc"], "value mismatch");
+        assert_eq!(LOADS.with(|n| n.get()), 0);
+        assert_eq!(list_in(&root).unwrap()[0].used_by, vec!["s".to_string()]);
     }
 
     #[test]

@@ -94,16 +94,28 @@ fn parse<'a>(
     Ok((name, note, flag))
 }
 
-/// Names only: servers, env names and key names, never a value.
+/// Names only: servers, env names and key names, never a value. The vault is
+/// unlocked at most once: for reuse when it already holds keys, else only when
+/// there is something to store.
 fn adopt(dry: bool) -> Result<()> {
-    let (changes, skipped) = adopt::plan()?;
+    let identity = match (store::list()?.is_empty(), dry) {
+        (true, _) => None,
+        // A plan must not create an identity, and a locked vault only loses reuse.
+        (false, true) => vault::load().ok().map(|(id, _)| id),
+        (false, false) => Some(vault::load_or_create()?.0),
+    };
+    let (changes, skipped) = adopt::plan(identity.as_ref())?;
     if changes.is_empty() && skipped.is_empty() {
         println!("Nothing to adopt: no MCP config holds a literal key.");
         return Ok(());
     }
     print!("{}", render_adopt(&changes, &skipped, dry));
     if !dry && !changes.is_empty() {
-        adopt::apply(&changes)?;
+        let identity = match identity {
+            Some(id) => id,
+            None => vault::load_or_create()?.0,
+        };
+        adopt::apply(&changes, &identity)?;
         println!(
             "Done. Encrypted backups of the old files are in {}",
             crate::paths::config_home().join("backups").display()

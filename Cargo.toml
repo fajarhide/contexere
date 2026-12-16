@@ -79,7 +79,7 @@ strip = true
 # machine, and it is 4 minutes every developer pays on every gate round.
 #
 # What it buys, also measured: 9,941,888 bytes against 11,466,880, so the gate
-# binary runs 15.3% larger than the one users get. The size check stays at 16 MB
+# binary runs 15.3% larger than the one users get. The size check is 16 MB
 # and is therefore a tighter gate here than on the real artifact, not a looser
 # one, which is the direction a proxy is allowed to be wrong in.
 #
