@@ -72,8 +72,35 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           scripts/upgrade_smoke.sh "$RUNNER_TEMP/old/contexere" target/debug/contexere
 
+  macos-gate:
+    name: macOS already passed?
+    # A push to main whose tree is a merged PR head that already passed on macOS
+    # does not queue for a macOS runner a second time (#1283). Seconds on ubuntu.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && scripts/macos_already_passed.sh 'cargo test (macos-latest)'; then
+            echo 'os=["windows-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["macos-latest","windows-latest"]' >> "$GITHUB_OUTPUT"
+          fi
+
   test-matrix:
     name: cargo test (${{ matrix.os }})
+    needs: macos-gate
     # Deliberately not `needs: ci`. Serialising behind ubuntu made the wall clock
     # the sum of the two jobs, 13 minutes plus 10, for work that is independent:
     # the matrix compiles and tests on macOS and Windows and shares nothing with
@@ -83,7 +110,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.macos-gate.outputs.os) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 

@@ -62,13 +62,40 @@ jobs:
           name: desktop-screens
           path: ${{ runner.temp }}/shots
 
+  macos-gate:
+    name: macOS already passed?
+    # A push to main whose tree is a merged PR head that already passed on macOS
+    # does not queue for a macOS runner a second time (#1283). Seconds on ubuntu.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && scripts/macos_already_passed.sh 'tauri build (macos-latest)'; then
+            echo 'os=["ubuntu-latest"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'os=["ubuntu-latest","macos-latest"]' >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: tauri build (${{ matrix.os }})
+    needs: macos-gate
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(needs.macos-gate.outputs.os) }}
     defaults:
       run:
         working-directory: apps/desktop
