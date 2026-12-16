@@ -575,6 +575,7 @@ dependencies = [
  "rmcp",
  "rusqlite",
  "schemars",
+ "secret-service",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -584,6 +585,7 @@ dependencies = [
  "toml 0.8.23",
  "unicode-width",
  "walkdir",
+ "zbus",
 ]
 
 [[package]]

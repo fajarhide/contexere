@@ -1,9 +1,14 @@
 //! One age X25519 identity per machine, kept in the OS keychain, or in a mode-600
 //! file where the machine has no keychain backend. The secret string never reaches
 //! an error, a log or stdout.
+//!
+//! An existing `identity` file wins over the keychain, for reads as well as
+//! creation: a machine that once fell back to the file keeps using it, even after
+//! a keychain becomes reachable.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use age::secrecy::ExposeSecret;
 use age::x25519::Identity;
@@ -58,44 +63,78 @@ pub fn backend_in(root: &Path) -> Backend {
 
 /// Never creates anything: no identity yet is an error.
 pub fn load_in(root: &Path) -> Result<(Identity, Backend)> {
-    if backend_in(root) == Backend::Keychain {
-        return match keychain_get()? {
-            Some(id) => Ok((id, Backend::Keychain)),
-            None => bail!("no vault identity in the keychain yet"),
-        };
+    let backend = backend_in(root);
+    match find(root, backend)? {
+        Some(id) => Ok((id, backend)),
+        None if backend == Backend::Keychain => bail!("no vault identity in the keychain yet"),
+        None => bail!("no vault identity at {}", root.join(FILE).display()),
     }
-    let path = root.join(FILE);
-    if !path.exists() {
-        bail!("no vault identity at {}", path.display());
-    }
-    Ok((read_file(&path)?, Backend::File))
 }
 
 pub fn load_or_create_in(root: &Path) -> Result<(Identity, Backend)> {
-    if backend_in(root) == Backend::Keychain {
-        if let Some(id) = keychain_get()? {
-            return Ok((id, Backend::Keychain));
+    std::fs::create_dir_all(root).with_context(|| format!("creating {}", root.display()))?;
+    crate::paths::restrict_to_owner(root)?;
+    // Two processes must not both see "none yet" and each make an identity: the
+    // second keychain write would replace the first, orphaning its keys.
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(".lock"))
+        .with_context(|| format!("opening the vault lock in {}", root.display()))?;
+    lock.lock().context("locking the vault")?;
+
+    let backend = backend_in(root);
+    if let Some(id) = find(root, backend)? {
+        return Ok((id, backend));
+    }
+    if holds_keys(root) {
+        bail!(
+            "the vault identity is missing but {} holds keys; refusing to create a second identity",
+            root.display()
+        );
+    }
+    let id = match backend {
+        Backend::Keychain => {
+            entry()?
+                .set_password(generate().to_string().expose_secret())
+                .map_err(keyring_error)?;
+            keychain_get()?.context("the keychain did not keep the new vault identity")?
         }
-        let id = generate();
-        entry()?
-            .set_password(id.to_string().expose_secret())
-            .map_err(keyring_error)?;
-        return Ok((id, Backend::Keychain));
-    }
+        Backend::File => create_file(root)?,
+    };
+    Ok((id, backend))
+}
+
+fn find(root: &Path, backend: Backend) -> Result<Option<Identity>> {
     let path = root.join(FILE);
-    if path.exists() {
-        return Ok((read_file(&path)?, Backend::File));
+    match backend {
+        Backend::Keychain => keychain_get(),
+        Backend::File if path.exists() => read_file(&path).map(Some),
+        Backend::File => Ok(None),
     }
-    Ok((create_file(root, &path)?, Backend::File))
+}
+
+/// Any `*.age` file means keys were encrypted to an identity that no longer loads.
+fn holds_keys(root: &Path) -> bool {
+    std::fs::read_dir(root).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "age"))
+    })
+}
+
+fn keychain_wanted(root: &Path) -> bool {
+    keychain_wanted_with(
+        std::env::var("CONTEXERE_VAULT_BACKEND").ok().as_deref(),
+        root,
+    )
 }
 
 /// The keychain item is global, so only the real vault dir may use it: a custom
-/// root (tests, later tasks) always gets the file. A file identity, once made,
-/// stays this machine's identity even if a keychain appears later.
-fn keychain_wanted(root: &Path) -> bool {
-    std::env::var("CONTEXERE_VAULT_BACKEND").as_deref() != Ok("file")
-        && root == vault_dir()
-        && !root.join(FILE).exists()
+/// root (tests, later tasks) always gets the file.
+fn keychain_wanted_with(forced: Option<&str>, root: &Path) -> bool {
+    forced != Some("file") && root == vault_dir() && !root.join(FILE).exists()
 }
 
 /// "There is no keychain here", as opposed to a locked one or a denial, which
@@ -106,10 +145,32 @@ fn no_backend(e: &keyring::Error) -> bool {
         // A denial or a locked keychain arrives there as PlatformFailure.
         #[cfg(any(target_os = "macos", target_os = "windows"))]
         keyring::Error::NoStorageAccess(_) => true,
-        // Linux: no D-Bus or no Secret Service. Locked and Prompt arrive as
-        // NoStorageAccess.
+        // Linux: keyring 3.6.3 puts every secret-service error except Locked,
+        // NoResult and Prompt under PlatformFailure, a D-Bus AccessDenied included.
         #[cfg(target_os = "linux")]
-        keyring::Error::PlatformFailure(_) => true,
+        keyring::Error::PlatformFailure(inner) => inner
+            .downcast_ref::<secret_service::Error>()
+            .is_some_and(service_unreachable),
+        _ => false,
+    }
+}
+
+/// Only a connection-level failure: secret-service already folds "no session
+/// bus" and "no such interface" into Unavailable; a bus with no Secret Service
+/// owner answers ServiceUnknown or NameHasNoOwner.
+#[cfg(target_os = "linux")]
+fn service_unreachable(e: &secret_service::Error) -> bool {
+    use zbus::fdo::Error as Fdo;
+    let gone = |f: &Fdo| matches!(f, Fdo::ServiceUnknown(_) | Fdo::NameHasNoOwner(_));
+    match e {
+        secret_service::Error::Unavailable => true,
+        secret_service::Error::ZbusFdo(f) => gone(f),
+        secret_service::Error::Zbus(zbus::Error::FDO(f)) => gone(f),
+        secret_service::Error::Zbus(zbus::Error::MethodError(name, _, _)) => matches!(
+            name.as_str(),
+            "org.freedesktop.DBus.Error.ServiceUnknown"
+                | "org.freedesktop.DBus.Error.NameHasNoOwner"
+        ),
         _ => false,
     }
 }
@@ -153,31 +214,35 @@ fn read_file(path: &Path) -> Result<Identity> {
         .map_err(|e| anyhow!("{} is not an age identity: {e}", path.display()))
 }
 
-/// Written to a temp file at mode 600, then hard-linked into place, which fails if
-/// another process got there first; that one's identity is then the one used.
-fn create_file(root: &Path, path: &Path) -> Result<Identity> {
-    std::fs::create_dir_all(root).with_context(|| format!("creating {}", root.display()))?;
-    crate::paths::restrict_to_owner(root)?;
-    let id = generate();
-    let tmp = root.join(format!(".{FILE}.{}", std::process::id()));
-    let _ = std::fs::remove_file(&tmp); // left by a crashed run with the same pid
+/// Written to a unique temp file at mode 600, then hard-linked into place, which
+/// fails if someone got there first. Either way the identity returned is the one
+/// now at the path.
+fn create_file(root: &Path) -> Result<Identity> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let path = root.join(FILE);
+    let tmp = root.join(format!(
+        ".{FILE}.{}.{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-    let written = opts.open(&tmp).and_then(|mut f| {
-        f.write_all(id.to_string().expose_secret().as_bytes())?;
-        f.sync_all()
-    });
-    let linked = written
+    let written = opts
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.write_all(generate().to_string().expose_secret().as_bytes())?;
+            f.sync_all()
+        })
         .and_then(|()| crate::paths::restrict_to_owner(&tmp))
-        .and_then(|()| std::fs::hard_link(&tmp, path));
+        .and_then(|()| match std::fs::hard_link(&tmp, &path) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+            linked => linked,
+        });
     let _ = std::fs::remove_file(&tmp);
-    match linked {
-        Ok(()) => Ok(id),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read_file(path),
-        Err(e) => Err(e).with_context(|| format!("writing vault identity {}", path.display())),
-    }
+    written.with_context(|| format!("writing vault identity {}", path.display()))?;
+    read_file(&path)
 }
 
 #[cfg(test)]
@@ -225,5 +290,58 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("identity"), "not an age identity").unwrap();
         assert!(load_in(&root).is_err());
+    }
+
+    #[test]
+    fn concurrent_creators_share_one_identity() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("vault");
+        let gate = std::sync::Barrier::new(8);
+        let keys: Vec<String> = std::thread::scope(|s| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    s.spawn(|| {
+                        gate.wait();
+                        load_or_create_in(&root).unwrap().0.to_public().to_string()
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let stored = load_in(&root).unwrap().0.to_public().to_string();
+        assert!(
+            keys.iter().all(|k| *k == stored),
+            "a creator returned another identity"
+        );
+    }
+
+    #[test]
+    fn refuses_a_second_identity_when_keys_exist() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("vault");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("github.age"), b"ciphertext").unwrap();
+        assert!(load_or_create_in(&root).is_err());
+        assert!(!root.join("identity").exists());
+    }
+
+    #[test]
+    fn forced_file_backend_skips_the_keychain() {
+        assert!(!keychain_wanted_with(Some("file"), &vault_dir()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unreachable_service_means_no_backend() {
+        let e = keyring::Error::PlatformFailure(Box::new(secret_service::Error::Unavailable));
+        assert!(no_backend(&e));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dbus_access_denied_is_an_error_not_a_fallback() {
+        let denied = zbus::fdo::Error::AccessDenied("denied".into());
+        let e = keyring::Error::PlatformFailure(Box::new(secret_service::Error::ZbusFdo(denied)));
+        assert!(!no_backend(&e));
     }
 }

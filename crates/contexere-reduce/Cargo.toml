@@ -24,6 +24,12 @@ path = "src/lib.rs"
 # this adds no compilation, it just makes the use direct.
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Already in the tree through keyring; named here only to tell a missing Secret
+# Service apart from a D-Bus denial (vault/identity.rs `service_unreachable`).
+secret-service = { version = "4", default-features = false }
+zbus = { version = "4", default-features = false }
+
 [dependencies]
 # Core
 anyhow = "1.0"
