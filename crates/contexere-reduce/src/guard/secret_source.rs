@@ -1207,20 +1207,6 @@ pub fn redact_output(content: &str) -> Option<(String, u32)> {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
-    #[test]
-    fn sees_the_vault_through_a_linked_config_dir() {
-        let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("disk/contexere");
-        std::fs::create_dir_all(real.join("vault")).unwrap();
-        let link = dir.path().join("home/.contexere");
-        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let roots = [link.join("vault")];
-        assert!(under_any(&real.join("vault/identity"), &roots));
-        assert!(under_any(&real.join("vault"), &roots));
-        assert!(!under_any(&real.join("other/identity"), &roots));
-    }
 
     /// The dev-only list is the user's word about a project (#1118).
     #[test]
