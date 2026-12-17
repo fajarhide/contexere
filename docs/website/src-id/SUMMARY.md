@@ -19,6 +19,7 @@
 - [Membaca penanda](use/markers.md)
 - [Melihat berapa yang dihemat](use/seeing-savings.md)
 - [Ingatan antar sesi](use/memory.md)
+- [Menyimpan kunci di vault](use/vault.md)
 - [Kalau ada yang terlihat salah](use/troubleshooting.md)
 
 # Rujukan

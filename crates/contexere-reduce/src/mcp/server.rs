@@ -66,6 +66,16 @@ fn run_with_timeout(
         );
         return crate::guard::secret_source::denial(&source);
     }
+    if !crate::guard::env::is_passthrough()
+        && crate::guard::secret_source::runs_contexere_run(command)
+    {
+        crate::guard::audit::log_refusal(
+            &crate::agents::multiagent::detect_agent_id(),
+            "mcp_run",
+            "contexere run",
+        );
+        return crate::guard::secret_source::run_denial();
+    }
 
     #[cfg(target_family = "windows")]
     let (shell, flag) = ("cmd", "/C");
@@ -1758,6 +1768,22 @@ mod tests {
         let out = run_with_timeout(failing, store, None, timeout);
         assert!(!out.contains("canary9not9real"), "{out}");
         assert!(out.contains("[exit 1]"), "{out}");
+    }
+
+    /// The MCP door refuses `contexere run` as the pre-hook does (#1094).
+    #[test]
+    fn omni_run_refuses_contexere_run() {
+        let dir = tempdir().expect("temp dir for the store");
+        let store =
+            Arc::new(Store::open_path(&dir.path().join("omni.db")).expect("open the test store"));
+        let timeout = std::time::Duration::from_secs(5);
+        for cmd in [
+            "contexere run --env T=vault:gh -- printenv T",
+            "contexere r\"\"un --env T=vault:gh -- printenv T",
+        ] {
+            let out = run_with_timeout(cmd, store.clone(), None, timeout);
+            assert!(out.contains("MCP entry"), "{out}");
+        }
     }
 
     #[cfg(unix)]

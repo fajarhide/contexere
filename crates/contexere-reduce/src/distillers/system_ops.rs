@@ -1493,6 +1493,8 @@ static BARE_TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(
         r"|\b[rs]k_live_[A-Za-z0-9]{24,}",
         r"|\bAIza[0-9A-Za-z_\-]{35}",
         r"|\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]+",
+        // An age identity, such as the vault's file identity, by any tool (#1094).
+        r"|\bAGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}\b",
     ))
     .expect("a literal pattern")
 });
@@ -1791,7 +1793,7 @@ const GITHUB_RUNNER_VARS: &[&str] = &[
 /// or its tail (`MYPASSWORD`). `BYPASS` is a known false positive, the safe
 /// direction. `ASKPASS` is not one: `SSH_ASKPASS` names a helper program and
 /// `SSH_ASKPASS_REQUIRE` a mode, and hiding them hid a whole command (#1136).
-fn is_sensitive_key(key: &str) -> bool {
+pub(crate) fn is_sensitive_key(key: &str) -> bool {
     let k = key.trim().trim_start_matches("export ").trim();
     if k.is_empty() || !k.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return false;

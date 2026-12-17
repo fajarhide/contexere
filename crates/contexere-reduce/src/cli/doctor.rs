@@ -84,6 +84,100 @@ pub struct DoctorJson {
     /// Only with `--mcp` (#1095).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mcp: Option<Vec<super::doctor_mcp::Probe>>,
+    /// `keychain` or `file` (#1094).
+    pub vault_backend: &'static str,
+    /// Literal MCP env values `vault adopt` would move; `null` when a config or the
+    /// vault index could not be read.
+    pub plain_mcp_keys: Option<usize>,
+    /// Entries holding a literal key adopt leaves alone: JSONC, args, remote headers.
+    pub plain_mcp_keys_by_hand: Option<usize>,
+}
+
+type McpKeys = Result<
+    (
+        Vec<crate::vault::adopt::Change>,
+        Vec<crate::vault::adopt::Skipped>,
+    ),
+    String,
+>;
+
+/// What `vault adopt` would move and what it leaves for the user. `plan(None)` never
+/// loads the identity, so doctor raises no keychain dialog and creates nothing (#1094).
+fn plain_mcp_keys() -> McpKeys {
+    use crate::vault::adopt::{BROKEN, HAS_COMMENTS, IN_ARGS, REMOTE};
+    let (changes, skipped) = crate::vault::adopt::plan(None)
+        .map_err(|_| "unknown, the vault index could not be read".to_string())?;
+    if let Some(broken) = skipped.iter().find(|s| s.reason == BROKEN) {
+        return Err(format!(
+            "unknown, a host config could not be read ({})",
+            broken.host
+        ));
+    }
+    let by_hand = skipped
+        .into_iter()
+        .filter(|s| [HAS_COMMENTS, IN_ARGS, REMOTE].contains(&s.reason.as_str()))
+        .collect();
+    Ok((changes, by_hand))
+}
+
+pub(crate) fn vault_line(backend: crate::vault::Backend) -> &'static str {
+    match backend {
+        crate::vault::Backend::Keychain => "vault: keychain",
+        crate::vault::Backend::File => {
+            "vault: file (mode 600, weaker: an agent running as you can reach it by a route the guard does not know)"
+        }
+    }
+}
+
+/// `host: a, b; host2: c`, each name once, hosts in the order found.
+fn grouped<'a>(pairs: impl Iterator<Item = (&'a str, &'a str)>) -> String {
+    let mut hosts: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (host, name) in pairs {
+        let at = match hosts.iter().position(|(h, _)| *h == host) {
+            Some(at) => at,
+            None => {
+                hosts.push((host, Vec::new()));
+                hosts.len() - 1
+            }
+        };
+        if !hosts[at].1.contains(&name) {
+            hosts[at].1.push(name);
+        }
+    }
+    hosts
+        .iter()
+        .map(|(h, names)| format!("{h}: {}", names.join(", ")))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
+/// Env and server names only, never a value.
+pub(crate) fn mcp_keys_line(keys: &McpKeys) -> String {
+    let (changes, by_hand) = match keys {
+        Ok(found) => found,
+        Err(unknown) => return format!("mcp keys: {unknown}"),
+    };
+    let mut parts = Vec::new();
+    if !changes.is_empty() {
+        parts.push(format!(
+            "{} left as plain text in host configs ({}), run contexere vault adopt",
+            changes.len(),
+            grouped(changes.iter().map(|c| (c.host.as_str(), c.env.as_str())))
+        ));
+    }
+    if !by_hand.is_empty() {
+        parts.push(format!(
+            "{} {}need{} adopting by hand ({})",
+            by_hand.len(),
+            if changes.is_empty() { "" } else { "more " },
+            if by_hand.len() == 1 { "s" } else { "" },
+            grouped(by_hand.iter().map(|s| (s.host.as_str(), s.server.as_str())))
+        ));
+    }
+    if parts.is_empty() {
+        return "mcp keys: none".to_string();
+    }
+    format!("mcp keys: {}", parts.join("; "))
 }
 
 #[derive(serde::Serialize)]
@@ -250,6 +344,7 @@ fn run_json(args: &[String]) -> anyhow::Result<()> {
         fix_available = true;
     }
 
+    let mcp_keys = plain_mcp_keys();
     let output = DoctorJson {
         version: "1".to_string(),
         healthy: all_ok,
@@ -261,6 +356,12 @@ fn run_json(args: &[String]) -> anyhow::Result<()> {
         dev_env: crate::guard::secret_source::dev_env_paths(),
         mcp: super::has_flag(args, "--mcp")
             .then(|| super::doctor_mcp::probe_all(crate::guard::limits::MCP_PROBE_TIMEOUT)),
+        vault_backend: match crate::vault::backend() {
+            crate::vault::Backend::Keychain => "keychain",
+            crate::vault::Backend::File => "file",
+        },
+        plain_mcp_keys: mcp_keys.as_ref().ok().map(|(c, _)| c.len()),
+        plain_mcp_keys_by_hand: mcp_keys.as_ref().ok().map(|(_, h)| h.len()),
     };
 
     println!("{}", serde_json::to_string_pretty(&output)?);
@@ -635,6 +736,9 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         );
     }
 
+    println!("  {}", vault_line(crate::vault::backend()));
+    println!("  {}", mcp_keys_line(&plain_mcp_keys()));
+
     for path in crate::guard::secret_source::dev_env_paths() {
         println!(
             "  {:<15} {path} (listed; printable only inside a git work tree)",
@@ -828,6 +932,63 @@ mod tests {
             line,
             "  MCP tools:      25 of 25 advertised to claude_code \
              (CONTEXERE_MCP_TOOLS=all is set)"
+        );
+    }
+
+    /// Names grouped by host, each env once, counted per entry (#1094).
+    #[test]
+    fn mcp_keys_line_names_hosts_and_envs_only() {
+        let change = |host: &str, env: &str| crate::vault::adopt::Change {
+            host: host.to_string(),
+            file: std::path::PathBuf::from("/x"),
+            project: None,
+            server: "s".to_string(),
+            env: env.to_string(),
+            key: String::new(),
+        };
+        let changes = [
+            change("Claude Code", "GITHUB_TOKEN"),
+            change("Claude Code", "GITHUB_TOKEN"),
+            change("Codex", "API_KEY"),
+        ];
+        assert_eq!(
+            super::mcp_keys_line(&Ok((changes.to_vec(), Vec::new()))),
+            "mcp keys: 3 left as plain text in host configs \
+             (Claude Code: GITHUB_TOKEN; Codex: API_KEY), run contexere vault adopt"
+        );
+        assert_eq!(
+            super::mcp_keys_line(&Ok((Vec::new(), Vec::new()))),
+            "mcp keys: none"
+        );
+    }
+
+    /// Keys adopt leaves alone are still named, so doctor never says `none` over them.
+    #[test]
+    fn mcp_keys_line_names_what_needs_adopting_by_hand() {
+        let skipped = |host: &str, server: &str| crate::vault::adopt::Skipped {
+            host: host.to_string(),
+            server: server.to_string(),
+            reason: crate::vault::adopt::HAS_COMMENTS.to_string(),
+        };
+        let change = crate::vault::adopt::Change {
+            host: "Claude Code".to_string(),
+            file: std::path::PathBuf::from("/x"),
+            project: None,
+            server: "github".to_string(),
+            env: "GITHUB_TOKEN".to_string(),
+            key: String::new(),
+        };
+        assert_eq!(
+            super::mcp_keys_line(&Ok((Vec::new(), vec![skipped("Zed Editor", "github")]))),
+            "mcp keys: 1 needs adopting by hand (Zed Editor: github)"
+        );
+        assert_eq!(
+            super::mcp_keys_line(&Ok((
+                vec![change],
+                vec![skipped("Zed Editor", "github"), skipped("VS Code", "s")]
+            ))),
+            "mcp keys: 1 left as plain text in host configs (Claude Code: GITHUB_TOKEN), \
+             run contexere vault adopt; 2 more need adopting by hand (Zed Editor: github; VS Code: s)"
         );
     }
 }

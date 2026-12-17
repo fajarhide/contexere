@@ -95,13 +95,26 @@ fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<St
 
     // First, so no wrapper or passthrough prefix can route around it (#981). The
     // global switch stays honoured: it is the A/B control.
-    if !crate::guard::env::is_passthrough()
-        && let Some(source) = crate::guard::secret_source::printed_source(
-            cmd_str,
-            &crate::guard::secret_source::user_sources(),
-        )
+    let refused = if crate::guard::env::is_passthrough() {
+        None
+    } else if let Some(source) =
+        crate::guard::secret_source::with_cwd(parsed.cwd.as_deref(), || {
+            crate::guard::secret_source::printed_source(
+                cmd_str,
+                &crate::guard::secret_source::user_sources(),
+            )
+        })
     {
-        let reason = crate::guard::secret_source::denial(&source);
+        Some((crate::guard::secret_source::denial(&source), source))
+    } else if crate::guard::secret_source::runs_contexere_run(cmd_str) {
+        Some((
+            crate::guard::secret_source::run_denial(),
+            "contexere run".to_string(),
+        ))
+    } else {
+        None
+    };
+    if let Some((reason, source)) = refused {
         // The refusal stands whether or not the line is written (fail open).
         let _ = crate::guard::audit::record(
             audit_log,
@@ -286,6 +299,64 @@ mod tests {
             reason.contains("wc -l") && reason.contains(". file"),
             "{reason}"
         );
+    }
+
+    /// An agent never runs `contexere run` itself; the key goes through an MCP entry (#1094).
+    #[test]
+    fn denies_an_agent_call_to_contexere_run_and_names_the_mcp_entry() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let log = dir.path().join("audit.jsonl");
+        let payload = r#"{"tool_name":"Bash","tool_input":{"command":"contexere run --env T=vault:gh -- printenv T"}}"#;
+        let reply = process_payload_at(payload, &log).expect("a denial");
+        let v: serde_json::Value = serde_json::from_str(&reply).expect("json");
+        assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+        let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .expect("a reason");
+        assert!(reason.contains("MCP entry"), "{reason}");
+
+        // The shell drops the quotes in `r""un` and runs `contexere run`.
+        let quoted = r#"{"tool_name":"Bash","tool_input":{"command":"contexere r\"\"un --env T=vault:gh -- printenv T"}}"#;
+        let reply = process_payload_at(quoted, &log).unwrap_or_default();
+        assert!(reply.contains("deny"), "{reply}");
+
+        let list = r#"{"tool_name":"Bash","tool_input":{"command":"contexere vault list"}}"#;
+        let reply = process_payload_at(list, &log).unwrap_or_default();
+        assert!(!reply.contains("deny"), "{reply}");
+    }
+
+    /// A relative name is read where the host runs the command, after an earlier `cd`.
+    #[test]
+    fn resolves_a_relative_vault_read_against_the_payload_cwd() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let log = dir.path().join("audit.jsonl");
+        let payload = serde_json::json!({
+            "tool_name": "Bash",
+            "cwd": crate::vault::vault_dir(),
+            "tool_input": {"command": "cat identity"},
+        })
+        .to_string();
+        let reply = process_payload_at(&payload, &log).expect("a denial");
+        assert!(reply.contains("deny"), "{reply}");
+
+        // An empty cwd falls back to the hook's own directory, not to a bare relative path.
+        // Unix only: on Windows CI the checkout and the home sit on different drives, and
+        // no relative path crosses a drive.
+        #[cfg(unix)]
+        {
+            let up = "../".repeat(std::env::current_dir().expect("cwd").components().count());
+            let vault = crate::vault::vault_dir();
+            let cmd = format!(
+                "cat {up}{}/identity",
+                vault.to_string_lossy().trim_start_matches('/')
+            );
+            let payload = serde_json::json!({
+                "tool_name": "Bash", "cwd": "", "tool_input": {"command": cmd},
+            })
+            .to_string();
+            let reply = process_payload_at(&payload, &log).expect("a denial");
+            assert!(reply.contains("deny"), "{reply}");
+        }
     }
 
     #[test]

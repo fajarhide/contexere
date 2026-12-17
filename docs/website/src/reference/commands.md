@@ -46,6 +46,13 @@ cmd | contexere                # distill any command's output through a pipe
 | [`goal`](cmd/rest.md#goal) | Pin a north-star goal so scoring favours it |
 | [`version`](cmd/rest.md#version) | Version and environment details |
 
+## Keys
+
+| command | what it does |
+|---|---|
+| [`vault`](../use/vault.md) | Keep keys encrypted on this machine: `set`, `rm`, `list`, `adopt` |
+| [`run`](../use/vault.md#start-a-program-with-a-key) | Start a program with vault keys in its environment only |
+
 ## Hook entry points
 
 Not for typing. These are what an agent host invokes, and they are documented in

@@ -19,6 +19,7 @@
 - [Reading the markers](use/markers.md)
 - [Seeing what it saved](use/seeing-savings.md)
 - [Memory across sessions](use/memory.md)
+- [Keeping keys in the vault](use/vault.md)
 - [When something looks wrong](use/troubleshooting.md)
 
 # Reference

@@ -11,6 +11,8 @@ resolver = "3"
 [workspace.package]
 version = "0.9.5"
 edition = "2024"
+# `File::lock` in the vault and rusqlite 0.41 both need 1.89; checked with `cargo +1.89.0 check`.
+rust-version = "1.89"
 authors = ["Fajar Hidayat"]
 license = "Apache-2.0"
 homepage = "https://omni.weekndlabs.com"
@@ -20,6 +22,7 @@ repository = "https://github.com/fajarhide/contexere"
 name = "contexere"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 homepage.workspace = true
@@ -58,6 +61,7 @@ tempfile = "3"
 regex = "1"
 walkdir = "2"
 chrono = "0.4"
+toml = "0.8"
 rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 insta = "1"
 # Exact token counting for tests/bench_replay.rs only (#392). Deliberately NOT a
@@ -78,7 +82,7 @@ strip = true
 # machine, and it is 4 minutes every developer pays on every gate round.
 #
 # What it buys, also measured: 9,941,888 bytes against 11,466,880, so the gate
-# binary runs 15.3% larger than the one users get. The size check stays at 15 MB
+# binary runs 15.3% larger than the one users get. The size check is 16 MB
 # and is therefore a tighter gate here than on the real artifact, not a looser
 # one, which is the direction a proxy is allowed to be wrong in.
 #

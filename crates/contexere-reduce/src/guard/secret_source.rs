@@ -94,7 +94,14 @@ pub fn is_source(path: &str, extra: &[String]) -> bool {
     let Some(name) = path.rsplit('/').next().filter(|n| !n.is_empty()) else {
         return false;
     };
-    if name.starts_with('-') || name.contains(['=', '$', '*']) {
+    if name.starts_with('-') {
+        return false;
+    }
+    // Before the `$` and `*` skip: `cat ~/.contexere/vault/*` prints the identity too.
+    if in_vault(path) {
+        return true;
+    }
+    if name.contains(['=', '$', '*']) {
         return false;
     }
     if extra
@@ -142,6 +149,124 @@ pub fn is_source(path: &str, extra: &[String]) -> bool {
         && !NOT_A_CREDENTIAL_FILE.contains(&extension)
 }
 
+/// The vault dir, the backups dir, or anything in them (#1094): the file identity, the
+/// keys and the backups of adopted configs. Also the default `~/.contexere` places, which
+/// an agent may name while the config home is elsewhere.
+fn in_vault(path: &str) -> bool {
+    // `"$HOME"/.contexere/...` reads as one path to the shell.
+    let path: String = path.chars().filter(|c| !matches!(c, '"' | '\'')).collect();
+    let name = path.rsplit('/').next().unwrap_or("");
+    // After a `cd`, a relative name cannot be placed; a vault file name is enough.
+    if !DEV_ENV_HERE.with(std::cell::Cell::get) && (name == "identity" || name.ends_with(".age")) {
+        return true;
+    }
+    let home = dirs::home_dir().unwrap_or_default();
+    let full = match ["~/", "$HOME/", "${HOME}/"]
+        .iter()
+        .find_map(|p| path.strip_prefix(p))
+    {
+        Some(rest) => home.join(rest),
+        // `join` keeps an absolute path as it is.
+        None => PAYLOAD_CWD
+            .with(|c| c.borrow().clone())
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default()
+            .join(&path),
+    };
+    let mut clean = PathBuf::new();
+    for c in full.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                clean.pop();
+            }
+            other => clean.push(other),
+        }
+    }
+    let config = crate::paths::config_home();
+    [
+        crate::vault::vault_dir(),
+        config.join("backups"),
+        home.join(".contexere/vault"),
+        home.join(".contexere/backups"),
+    ]
+    .iter()
+    .any(|root| clean.starts_with(root))
+}
+
+/// Programs that copy a file somewhere the guard no longer knows it as a vault file.
+const COPIERS: &[&str] = &["cp", "mv", "ln", "scp", "rsync", "tar", "zip"];
+
+/// Whether any stage runs `contexere run`: it puts vault keys in a child the agent picks,
+/// so `printenv` would print them (#1094). `contexere vault list` and `doctor` stay allowed.
+pub fn runs_contexere_run(command: &str) -> bool {
+    // Every Bash and MCP run call comes through here.
+    if !unquoted(command).contains("contexere") {
+        return false;
+    }
+    let command = without_data_heredocs(&command.replace("\\\n", " "));
+    let mut stages = Vec::new();
+    let mut from = 0;
+    for (i, c) in command.char_indices() {
+        if matches!(c, '|' | '&' | ';' | '\n') {
+            stages.push((from, i));
+            from = i + 1;
+        }
+    }
+    stages.push((from, command.len()));
+    // One pass: the quote state and the first shell or ssh word carry forward.
+    let base = command.as_ptr() as usize;
+    let words: Vec<(usize, &str)> = command
+        .split_whitespace()
+        .map(|w| (w.as_ptr() as usize - base, w))
+        .collect();
+    let plain: Vec<&str> = words.iter().map(|(_, w)| *w).collect();
+    let ssh = plain.iter().position(|w| program(trimmed(w)) == "ssh");
+    let runner = first_shell(&plain).into_iter().chain(ssh).min();
+    let mut quotes = Quotes::default();
+    let mut read_to = 0;
+    stages.into_iter().any(|(from, to)| {
+        quotes.read(command.get(read_to..from).unwrap_or_default());
+        read_to = from;
+        // A separator inside quotes is text (`git commit -m "a; contexere run"`), unless a
+        // shell or ssh earlier on the line runs that text.
+        if quotes.open.is_some() {
+            let before = words.partition_point(|(at, _)| *at < from);
+            if !runner.is_some_and(|k| k < before) {
+                return false;
+            }
+        }
+        let stage: Vec<&str> = command
+            .get(from..to)
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect();
+        stage.windows(2).enumerate().any(|(i, w)| {
+            // `\` splits a Windows path before it is read as an escape.
+            let names = |word: &str| program(trimmed(word).trim_start_matches("$(")) == "contexere";
+            (names(&w[0].replace(['"', '\''], "")) || names(&unquoted(w[0])))
+                && trimmed(&unquoted(w[1])) == "run"
+                && in_command_position(&stage, i)
+        })
+    })
+}
+
+/// A word as the shell runs it after quote removal: `r""un` and `r\un` both run `run`.
+fn unquoted(word: &str) -> String {
+    word.chars()
+        .filter(|c| !matches!(c, '"' | '\'' | '\\'))
+        .collect()
+}
+
+/// The pre-hook's refusal of `contexere run`, naming the way that keeps the value away.
+pub fn run_denial() -> String {
+    "Contexere refused this: `contexere run` puts vault keys into a process this agent \
+     controls, where any command can print them. Use the key through an MCP entry instead \
+     (`contexere vault adopt` writes one), so the host starts the server and the value never \
+     reaches the agent. Ask the user to run it if a shell really needs the key."
+        .to_string()
+}
+
 /// The user's own sources, from `CONTEXERE_SECRET_SOURCES`, colon separated.
 pub fn user_sources() -> Vec<String> {
     std::env::var("CONTEXERE_SECRET_SOURCES")
@@ -165,6 +290,17 @@ pub fn dev_env_paths() -> Vec<String> {
 thread_local! {
     /// Off while checking a command that reads somewhere other than this directory.
     static DEV_ENV_HERE: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// The directory the host runs the command in, which is not the hook's own.
+    static PAYLOAD_CWD: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with relative paths resolved against the payload's `cwd`, since an earlier
+/// call's `cd` moved the agent's shell and not the hook process (#1094).
+pub fn with_cwd<T>(cwd: Option<&str>, f: impl FnOnce() -> T) -> T {
+    PAYLOAD_CWD.with(|c| *c.borrow_mut() = cwd.filter(|d| !d.is_empty()).map(PathBuf::from));
+    let out = f();
+    PAYLOAD_CWD.with(|c| *c.borrow_mut() = None);
+    out
 }
 
 /// A command that changes directory or runs on another machine or container, so a
@@ -290,6 +426,12 @@ fn remote_source(stage: &[&str], words: &[&str]) -> Option<&'static str> {
     }
     if has("systemctl", "cat") {
         return Some("systemctl cat");
+    }
+    // The vault identity's keychain item (#1094); `-w` or `-g` prints the secret.
+    if has("security", "find-generic-password")
+        && words.iter().any(|w| w.ends_with("contexere-vault"))
+    {
+        return Some("the contexere-vault keychain item");
     }
     let formatted = words
         .iter()
@@ -653,6 +795,12 @@ fn other_reader(raw: &[&str], words: &[&str], extra: &[String]) -> Option<String
             .find(|w| is_source(w, extra))
             .map(str::to_string);
     }
+    // A copy of a vault file is the file, readable later by a route the guard never sees.
+    if COPIERS.contains(&first)
+        && let Some(found) = words[1..].iter().find(|w| in_vault(w))
+    {
+        return Some(found.to_string());
+    }
     if first == "cp" && words.iter().any(|w| w.starts_with("/dev/std")) {
         return words[1..]
             .iter()
@@ -736,8 +884,13 @@ fn after_wrappers(before: &[&str]) -> bool {
 /// (`printf '%s' bash -c x`) is refused too. One pass over the quote state, never
 /// recursive: a recursive version took 466 s on 26 repeated names.
 fn runs_a_shell_before(stage: &[&str], end: usize) -> bool {
+    first_shell(stage).is_some_and(|k| k < end)
+}
+
+/// The index of the first unquoted shell word, as `runs_a_shell_before` reads it.
+fn first_shell(stage: &[&str]) -> Option<usize> {
     let mut quotes = Quotes::default();
-    stage.iter().take(end).any(|w| {
+    stage.iter().position(|w| {
         let lead: String = w.chars().take_while(|c| "\"'$(`".contains(*c)).collect();
         let (mut at_name, mut after) = (quotes.clone(), quotes.clone());
         at_name.read(&lead);
@@ -1325,6 +1478,62 @@ mod tests {
         printed_source(command, &[]).is_some()
     }
 
+    /// The vault and its backups are sources; a listing prints names only (#1094).
+    #[test]
+    fn refuses_reads_and_copies_of_the_vault_but_not_a_listing() {
+        for c in [
+            "cat ~/.contexere/vault/identity",
+            "cp ~/.contexere/vault/gh.age /tmp",
+            "cat ~/.contexere/vault/*",
+            "head $HOME/.contexere/backups/20261216T000000Z/claude-settings.json.age",
+            "cp -r ~/.contexere/vault /tmp/v",
+            "security find-generic-password -s contexere-vault -a identity -w",
+            "cd ~/.contexere/vault && cat identity",
+            "cd ~/.contexere && cat vault/identity",
+            "cat \"$HOME\"/.contexere/vault/identity",
+        ] {
+            assert!(printed(c), "{c}");
+        }
+        for c in [
+            "ls ~/.contexere/vault",
+            "ls -la ~/.contexere/vault/",
+            "cd ~/.contexere/vault && ls",
+        ] {
+            assert!(!printed(c), "{c}");
+        }
+    }
+
+    #[test]
+    fn spots_contexere_run_in_any_stage() {
+        for c in [
+            "contexere run --env T=vault:gh -- printenv T",
+            "/opt/homebrew/bin/contexere run --env T=vault:gh -- env",
+            "cd /tmp && contexere run --env T=vault:gh -- env",
+            "true || sudo contexere run --env T=vault:gh -- env",
+            "echo x | contexere run --env T=vault:gh -- cat",
+            "bash -c 'contexere run --env T=vault:gh -- env'",
+            "echo $(contexere run --env T=vault:gh -- env)",
+            "bash -c \"true; contexere run --env T=vault:gh -- env\"",
+            "contexere r\"\"un --env T=vault:gh -- printenv T",
+            "con''texere run --env T=vault:gh -- env",
+            "contexere r\\un --env T=vault:gh -- env",
+            "C:\\bin\\contexere.exe run --env T=vault:gh -- env",
+        ] {
+            assert!(runs_contexere_run(c), "{c}");
+        }
+        for c in [
+            "contexere vault list",
+            "contexere vault adopt --plan",
+            "contexere doctor",
+            "echo contexere run",
+            "gh issue create --body 'see contexere run'",
+            "git commit -m \"docs; contexere run needs a TTY\"",
+            "gh pr create --body \"$(cat <<'EOF'\ncontexere run needs a TTY\nEOF\n)\"",
+        ] {
+            assert!(!runs_contexere_run(c), "{c}");
+        }
+    }
+
     #[test]
     fn refuses_a_plain_read_of_each_default_source() {
         for c in [
@@ -1493,6 +1702,22 @@ mod tests {
             "{:?}",
             start.elapsed()
         );
+    }
+
+    /// A long script is checked in linear time, with and without the name in it (#1094).
+    #[test]
+    fn checks_a_long_script_for_contexere_run_in_linear_time() {
+        for word in ["print", "contexere"] {
+            let body = format!("x = 1; {word}(x)\n").repeat(2000);
+            let command = format!("python3 -c \"{body}\"");
+            let start = std::time::Instant::now();
+            assert!(!runs_contexere_run(&command));
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(1),
+                "{:?}",
+                start.elapsed()
+            );
+        }
     }
 
     /// A heredoc inside a double-quoted substitution is text (#1151).
