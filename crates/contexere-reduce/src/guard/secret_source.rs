@@ -157,11 +157,7 @@ pub(crate) fn in_vault(path: &str) -> bool {
     let path: String = path.chars().filter(|c| !matches!(c, '"' | '\'')).collect();
     let name = path.rsplit('/').next().unwrap_or("");
     // After a `cd`, a relative name cannot be placed; a vault file name is enough.
-    // An absolute path is placed exactly below, so a project's own file of that name passes.
-    if !DEV_ENV_HERE.with(std::cell::Cell::get)
-        && !std::path::Path::new(&path).is_absolute()
-        && (name == "identity" || name.ends_with(".age"))
-    {
+    if !DEV_ENV_HERE.with(std::cell::Cell::get) && (name == "identity" || name.ends_with(".age")) {
         return true;
     }
     let home = dirs::home_dir().unwrap_or_default();
