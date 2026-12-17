@@ -236,7 +236,9 @@ you are counting.
 **No `unwrap()` on IO or user input in runtime code.** This rule applies to runtime
 code, not tests: tests may `unwrap()` freely. `.expect("contextual message")`, or better,
 return a `Result`. `anyhow` at the top level with `.with_context(|| …)`, `thiserror`
-where callers need to match on variants.
+where callers need to match on variants. The rule is for code that runs for users. In tests,
+`unwrap()` is fine, test IO included: the panic is the failure report and already
+names the error and the line.
 
 **Poison handling.** `.lock().unwrap_or_else(|p| p.into_inner())` on a
 `Mutex<SessionState>`.
