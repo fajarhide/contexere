@@ -7,6 +7,8 @@ use std::path::PathBuf;
 /// Which tool results Claude Code hands to the PostToolUse hook, as a regex.
 /// One constant so the installer and the tests agree (#172).
 const POST_TOOL_MATCHER: &str = "Bash|Read|Grep|WebFetch";
+/// Write and Edit only to refuse writes into the vault (#1300).
+const PRE_TOOL_MATCHER: &str = "Bash|Write|Edit|MultiEdit";
 
 pub struct ClaudeIntegration;
 
@@ -527,7 +529,7 @@ pub fn install_omni_hooks(val: &mut Value, exe_path: &str) {
 
     ensure_hook(
         hooks.entry("PreToolUse").or_insert_with(|| json!([])),
-        "Bash",
+        PRE_TOOL_MATCHER,
         &pre_cmd,
     );
     // `Bash|Read|Grep|WebFetch` (#172). Not free: the 7.6% of `Read` calls over
@@ -902,6 +904,18 @@ mod tests {
                 matcher.contains(tool),
                 "{tool} results never reach the hook: matcher is {matcher:?}"
             );
+        }
+    }
+
+    #[test]
+    fn registers_pre_tool_for_writes_into_the_vault() {
+        let mut val = json!({});
+        install_omni_hooks(&mut val, "/usr/bin/omni");
+        let matcher = val["hooks"]["PreToolUse"][0]["matcher"]
+            .as_str()
+            .expect("a string matcher");
+        for tool in ["Bash", "Write", "Edit", "MultiEdit"] {
+            assert!(matcher.split('|').any(|t| t == tool), "{tool} missing: {matcher:?}");
         }
     }
 

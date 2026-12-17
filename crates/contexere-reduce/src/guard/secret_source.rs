@@ -152,12 +152,16 @@ pub fn is_source(path: &str, extra: &[String]) -> bool {
 /// The vault dir, the backups dir, or anything in them (#1094): the file identity, the
 /// keys and the backups of adopted configs. Also the default `~/.contexere` places, which
 /// an agent may name while the config home is elsewhere.
-fn in_vault(path: &str) -> bool {
+pub(crate) fn in_vault(path: &str) -> bool {
     // `"$HOME"/.contexere/...` reads as one path to the shell.
     let path: String = path.chars().filter(|c| !matches!(c, '"' | '\'')).collect();
     let name = path.rsplit('/').next().unwrap_or("");
     // After a `cd`, a relative name cannot be placed; a vault file name is enough.
-    if !DEV_ENV_HERE.with(std::cell::Cell::get) && (name == "identity" || name.ends_with(".age")) {
+    // An absolute path is placed exactly below, so a project's own file of that name passes.
+    if !DEV_ENV_HERE.with(std::cell::Cell::get)
+        && !std::path::Path::new(&path).is_absolute()
+        && (name == "identity" || name.ends_with(".age"))
+    {
         return true;
     }
     let home = dirs::home_dir().unwrap_or_default();
@@ -256,6 +260,14 @@ fn unquoted(word: &str) -> String {
     word.chars()
         .filter(|c| !matches!(c, '"' | '\'' | '\\'))
         .collect()
+}
+
+/// The pre-hook's refusal of a Write or Edit into the vault (#1300).
+pub fn vault_write_denial() -> String {
+    "Contexere refused this: the vault holds encrypted keys and the identity that opens \
+     them, and a write there can lose every key. Ask the user to change keys with \
+     `contexere vault set` or `contexere vault rm`."
+        .to_string()
 }
 
 /// The pre-hook's refusal of `contexere run`, naming the way that keeps the value away.
