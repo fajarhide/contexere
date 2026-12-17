@@ -46,7 +46,13 @@ fn refuses_writes_into_a_linked_vault_by_its_real_path() {
         let by_real = pre_hook(&home, tool, &real.join("vault/identity"));
         let elsewhere = pre_hook(&home, tool, &real.join("notes/identity"));
         assert!(by_link.contains("\"deny\""), "{tool} by link: {by_link}");
-        assert!(by_real.contains("\"deny\""), "{tool} by real path: {by_real}");
-        assert!(elsewhere.is_empty(), "{tool} outside the vault: {elsewhere}");
+        assert!(
+            by_real.contains("\"deny\""),
+            "{tool} by real path: {by_real}"
+        );
+        assert!(
+            elsewhere.is_empty(),
+            "{tool} outside the vault: {elsewhere}"
+        );
     }
 }

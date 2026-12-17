@@ -1207,7 +1207,6 @@ pub fn redact_output(content: &str) -> Option<(String, u32)> {
 mod tests {
     use super::*;
 
-
     /// The dev-only list is the user's word about a project (#1118).
     #[test]
     fn exempts_only_a_listed_env_file_inside_a_work_tree() {
