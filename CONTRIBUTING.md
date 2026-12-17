@@ -233,7 +233,8 @@ you are counting.
 **Rust 2024.** `std::sync::LazyLock` over `lazy_static!`. Let-chains over nested
 `if let`. Exhaustive matches; avoid `_ => {}` unless it is genuinely right.
 
-**No `unwrap()` on IO or user input.** `.expect("contextual message")`, or better,
+**No `unwrap()` on IO or user input in runtime code.** This rule applies to runtime
+code, not tests: tests may `unwrap()` freely. `.expect("contextual message")`, or better,
 return a `Result`. `anyhow` at the top level with `.with_context(|| …)`, `thiserror`
 where callers need to match on variants.
 
