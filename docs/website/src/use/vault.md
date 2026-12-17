@@ -103,7 +103,6 @@ age -d -i ~/.contexere/vault/identity ~/.contexere/backups/<timestamp>/<host>-<f
 With the keychain backend, the identity goes straight from the keychain into `age` and never
 touches the disk:
 
-<!-- restore command checked in Task 9 -->
 ```bash
 age -d -i <(security find-generic-password -s contexere-vault -a identity -w) ~/.contexere/backups/<timestamp>/<host>-<file>.age > <file>
 ```
@@ -145,7 +144,6 @@ your own copy of any key you cannot get again.
 
 ### macOS keychain prompt
 
-<!-- wording confirmed in Task 9 -->
 After you upgrade Contexere, macOS may ask once whether `contexere` can use the keychain
 item. Answer **Always Allow**.
 

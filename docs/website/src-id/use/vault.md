@@ -104,7 +104,6 @@ age -d -i ~/.contexere/vault/identity ~/.contexere/backups/<timestamp>/<host>-<b
 Dengan penyimpanan keychain, identitas langsung mengalir dari keychain ke `age` dan tidak
 pernah menyentuh disk:
 
-<!-- restore command checked in Task 9 -->
 ```bash
 age -d -i <(security find-generic-password -s contexere-vault -a identity -w) ~/.contexere/backups/<timestamp>/<host>-<berkas>.age > <berkas>
 ```
@@ -147,7 +146,6 @@ hilang. Simpan salinan sendiri untuk kunci yang tidak bisa Anda dapatkan lagi.
 
 ### Pertanyaan keychain di macOS
 
-<!-- wording confirmed in Task 9 -->
 Setelah Contexere diperbarui, macOS bisa bertanya sekali apakah `contexere` boleh memakai
 item keychain. Jawab **Always Allow**.
 
