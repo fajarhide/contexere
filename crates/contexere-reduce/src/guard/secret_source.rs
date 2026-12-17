@@ -184,14 +184,32 @@ pub(crate) fn in_vault(path: &str) -> bool {
         }
     }
     let config = crate::paths::config_home();
-    [
-        crate::vault::vault_dir(),
-        config.join("backups"),
-        home.join(".contexere/vault"),
-        home.join(".contexere/backups"),
-    ]
-    .iter()
-    .any(|root| clean.starts_with(root))
+    under_any(
+        &clean,
+        &[
+            crate::vault::vault_dir(),
+            config.join("backups"),
+            home.join(".contexere/vault"),
+            home.join(".contexere/backups"),
+        ],
+    )
+}
+
+/// By spelling, then with links resolved: `~/.contexere` may link to another disk, and
+/// the agent can name the real path (#1305 review). A new file resolves through its parent.
+fn under_any(path: &Path, roots: &[PathBuf]) -> bool {
+    if roots.iter().any(|root| path.starts_with(root)) {
+        return true;
+    }
+    let real = path.canonicalize().ok().or_else(|| {
+        Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
+    });
+    real.is_some_and(|real| {
+        roots
+            .iter()
+            .filter_map(|root| root.canonicalize().ok())
+            .any(|root| real.starts_with(root))
+    })
 }
 
 /// Programs that copy a file somewhere the guard no longer knows it as a vault file.
@@ -1187,6 +1205,21 @@ pub fn redact_output(content: &str) -> Option<(String, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn sees_the_vault_through_a_linked_config_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("disk/contexere");
+        std::fs::create_dir_all(real.join("vault")).unwrap();
+        let link = dir.path().join("home/.contexere");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let roots = [link.join("vault")];
+        assert!(under_any(&real.join("vault/identity"), &roots));
+        assert!(under_any(&real.join("vault"), &roots));
+        assert!(!under_any(&real.join("other/identity"), &roots));
+    }
 
     /// The dev-only list is the user's word about a project (#1118).
     #[test]
