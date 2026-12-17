@@ -111,8 +111,7 @@ fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<St
             path.to_string(),
         ))
     } else if let Some(cmd_str) = cmd
-        && let Some(source) =
-        crate::guard::secret_source::with_cwd(parsed.cwd.as_deref(), || {
+        && let Some(source) = crate::guard::secret_source::with_cwd(parsed.cwd.as_deref(), || {
             crate::guard::secret_source::printed_source(
                 cmd_str,
                 &crate::guard::secret_source::user_sources(),
@@ -264,7 +263,10 @@ mod tests {
                 json!({"tool_name": tool, "tool_input": {"file_path": path}}).to_string()
             };
             let reply = process_payload_at(&payload(&identity), &log).expect("a refusal");
-            assert!(reply.contains("deny") && reply.contains("vault"), "{tool}: {reply}");
+            assert!(
+                reply.contains("deny") && reply.contains("vault"),
+                "{tool}: {reply}"
+            );
             assert_eq!(process_payload_at(&payload(&project), &log), None, "{tool}");
         }
     }

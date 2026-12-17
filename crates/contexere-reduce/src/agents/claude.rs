@@ -915,7 +915,10 @@ mod tests {
             .as_str()
             .expect("a string matcher");
         for tool in ["Bash", "Write", "Edit", "MultiEdit"] {
-            assert!(matcher.split('|').any(|t| t == tool), "{tool} missing: {matcher:?}");
+            assert!(
+                matcher.split('|').any(|t| t == tool),
+                "{tool} missing: {matcher:?}"
+            );
         }
     }
 
