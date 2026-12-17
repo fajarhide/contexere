@@ -153,7 +153,8 @@ The guard refuses an agent's shell command that reads the vault dir, the backups
 identity, whether by `cat`, `cp`, or the keychain command. It also refuses an agent that
 calls `contexere run`, from a shell or from Contexere's MCP run tool, because that would put
 a key into a process the agent controls and any command could print it. An MCP entry that
-`adopt` wrote is started by the host, so the value never reaches the agent.
+`adopt` wrote is started by the host, so the value never reaches the agent. On Claude Code,
+a Write or Edit into the vault dir is refused too, so an agent cannot overwrite the identity.
 
 Other tools, such as a file read, a search or a web fetch, are not refused. Read, Grep and shell output
 that the hook sees has an age identity masked before the agent sees it.

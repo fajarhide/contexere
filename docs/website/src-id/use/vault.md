@@ -156,7 +156,8 @@ identitas, baik lewat `cat`, `cp`, maupun perintah keychain. Guard juga menolak 
 memanggil `contexere run`, dari shell maupun dari alat MCP run milik Contexere, karena itu
 akan menaruh kunci di proses yang dikendalikan agent dan perintah apa pun bisa mencetaknya.
 Entri MCP yang ditulis `adopt` dijalankan oleh host, jadi nilainya tidak pernah sampai ke
-agent.
+agent. Di Claude Code, Write atau Edit ke folder vault juga ditolak, jadi agent tidak bisa
+menimpa identitas.
 
 Alat lain, seperti membaca berkas, pencarian, atau mengambil halaman web, tidak ditolak.
 Keluaran Read, Grep, dan shell yang dilihat hook akan disamarkan dari identitas age
