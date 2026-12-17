@@ -201,9 +201,10 @@ fn under_any(path: &Path, roots: &[PathBuf]) -> bool {
     if roots.iter().any(|root| path.starts_with(root)) {
         return true;
     }
-    let real = path.canonicalize().ok().or_else(|| {
-        Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?))
-    });
+    let real = path
+        .canonicalize()
+        .ok()
+        .or_else(|| Some(path.parent()?.canonicalize().ok()?.join(path.file_name()?)));
     real.is_some_and(|real| {
         roots
             .iter()
