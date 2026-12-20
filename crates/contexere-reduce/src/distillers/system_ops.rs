@@ -1375,11 +1375,14 @@ fn redact_after_operator(line: &str) -> Option<(String, u32)> {
             // #1126). An unquoted word ends at whitespace or an operator, unless a quote or
             // a backslash could carry it on, or another assignment follows that this pass
             // would not judge (#1261, review of #1264); then it is hidden to the end.
+            // A list followed by a new command is cut at its `]`, and what follows is judged
+            // as a line of its own below (#1307).
+            let next_command = |end: usize| rest[end..].trim_start().starts_with([';', '&', '|']);
             let cut = if let Some(end) = list_end {
-                if rest[end..].contains('=') {
-                    rest.len()
-                } else {
+                if !rest[end..].contains('=') || next_command(end) {
                     end
+                } else {
+                    rest.len()
                 }
             } else if value.starts_with(['"', '\'']) {
                 quoted_end(rest).unwrap_or(rest.len())
@@ -1390,7 +1393,11 @@ fn redact_after_operator(line: &str) -> Option<(String, u32)> {
             };
             let hidden =
                 redact_assignment(key, &rest[..cut]).unwrap_or_else(|| "[REDACTED]".to_string());
-            return Some((format!("{}{hidden}{}", &line[..value_at], &rest[cut..]), 1));
+            let (after, more) = match redact_line(&rest[cut..]) {
+                Some((after, more)) if list_end.is_some() => (after, more),
+                _ => (rest[cut..].to_string(), 0),
+            };
+            return Some((format!("{}{hidden}{after}", &line[..value_at]), 1 + more));
         }
     }
     None
@@ -2407,6 +2414,14 @@ mod tests {
         let out = redact_sensitive_assignments("x | auth=['hunter2'] app_token=abc123")
             .expect("a credential");
         assert!(!out.contains("abc123"), "{out}");
+        // After a new command, the rest is judged as a line of its own.
+        let (out, hidden) =
+            redact_in_place("x | auth=['hunter2'] | app_token=abc123 | y=1").expect("a credential");
+        assert!(
+            !out.contains("abc123") && out.contains("auth=[REDACTED] | app_token="),
+            "{out}"
+        );
+        assert_eq!(hidden, 2, "{out}");
         // Glued text after `]` could still be the value.
         let out =
             redact_sensitive_assignments("x | auth=['hunter2']tail | y=1").expect("a credential");
