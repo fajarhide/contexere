@@ -22,6 +22,9 @@ brew install fajarhide/tap/contexere && contexere init
   <source media="(prefers-color-scheme: dark)" srcset="media/contexere-poster-dark.png" />
   <img src="media/contexere-poster-light.png" alt="Contexere as one layer woven between Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes, Pi and VS Code. Reduce ships today; skills, keys and memory are on the way." width="820" />
 </picture>
+<br/><br/>
+<img src="media/demo-keys.gif" alt="A .env read raw, then through Contexere with each key replaced by [REDACTED]; a key moved into the vault and handed to a program without being shown; contexere scan finding a key an earlier session sent" width="820" />
+<p><sub>Real output, fake keys: <a href="media/demo-keys.tape">media/demo-keys.tape</a>. Contexere hides what the model reads; it does not stop a key sent over the network. The vault commands ship in 0.10.0.</sub></p>
 </div>
 
 ---
@@ -57,6 +60,8 @@ brew install fajarhide/tap/contexere
 ```
 
 On an Apple silicon Mac this also installs the desktop app, and `brew upgrade fajarhide/tap/contexere` keeps both on the same version. Open it with `contexere app`.
+
+<img src="media/demo-keys-vault.png" alt="The desktop app's Vault screen: two keys listed by name only, when each was last used, and the one read the guard held back" width="720" />
 
 | Where | Command |
 |---|---|

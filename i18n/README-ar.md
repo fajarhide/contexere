@@ -17,6 +17,9 @@
   <source media="(prefers-color-scheme: dark)" srcset="../media/contexere-poster-dark.png" />
   <img src="../media/contexere-poster-light.png" alt="Contexere طبقة واحدة تنسج Claude Code وCodex وCursor وGemini CLI وOpenClaw وHermes وPi وVS Code معًا. Reduce متوفر اليوم، والمهارات والمفاتيح والذاكرة قيد التطوير." width="820" />
 </picture>
+<br/><br/>
+<img src="../media/demo-keys.gif" alt="قراءة ملف .env كما هو، ثم عبر Contexere مع استبدال كل مفتاح بـ [REDACTED]؛ نقل مفتاح إلى vault وتسليمه لبرنامج دون عرضه؛ و contexere scan يعثر على مفتاح أرسلته جلسة سابقة" width="820" />
+<p><sub>مخرجات حقيقية ومفاتيح وهمية: <a href="../media/demo-keys.tape">media/demo-keys.tape</a>. يخفي Contexere ما يقرؤه النموذج، لكنه لا يوقف مفتاحًا يُرسل عبر الشبكة. أوامر vault متوفرة في 0.10.0.</sub></p>
 </div>
 
 ---
@@ -51,6 +54,8 @@ brew install fajarhide/tap/contexere
 ```
 
 على أجهزة Mac بمعالج Apple silicon يثبّت هذا الأمر تطبيق سطح المكتب أيضًا، ويُبقي `brew upgrade fajarhide/tap/contexere` الاثنين على الإصدار نفسه. افتحه بالأمر `contexere app`.
+
+<img src="../media/demo-keys-vault.png" alt="شاشة Vault في تطبيق سطح المكتب: مفتاحان بالاسم فقط، ووقت آخر استخدام، وقراءة واحدة أوقفها الحارس" width="720" />
 
 | أين | الأمر |
 |---|---|

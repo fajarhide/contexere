@@ -17,6 +17,9 @@
   <source media="(prefers-color-scheme: dark)" srcset="../media/contexere-poster-dark.png" />
   <img src="../media/contexere-poster-light.png" alt="Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes, Pi, VS Code를 하나로 엮는 레이어로서의 Contexere. Reduce는 제공 중이고 스킬, 키, 메모리는 개발 중입니다." width="820" />
 </picture>
+<br/><br/>
+<img src="../media/demo-keys.gif" alt=".env를 그대로 읽은 결과와 Contexere를 거쳐 모든 키가 [REDACTED]로 바뀐 결과, 키를 vault로 옮겨 보여주지 않고 프로그램에 전달, contexere scan이 이전 세션에서 전송된 키를 찾음" width="820" />
+<p><sub>실제 출력, 가짜 키: <a href="../media/demo-keys.tape">media/demo-keys.tape</a>. Contexere는 모델이 읽는 내용을 숨기지만, 네트워크로 전송되는 키는 막지 않습니다. vault 명령은 0.10.0에서 제공됩니다.</sub></p>
 </div>
 
 ---
@@ -51,6 +54,8 @@ brew install fajarhide/tap/contexere
 ```
 
 Apple silicon Mac에서는 데스크톱 앱도 함께 설치되며, `brew upgrade fajarhide/tap/contexere`로 둘 다 같은 버전을 유지합니다. `contexere app`으로 엽니다.
+
+<img src="../media/demo-keys-vault.png" alt="데스크톱 앱의 Vault 화면: 키 두 개를 이름으로만 보여주고, 마지막 사용 시점과 가드가 막은 읽기 한 번을 표시" width="720" />
 
 | 환경 | 명령 |
 |---|---|

@@ -97,7 +97,7 @@ function list(v) {
           el("strong", null, `${v.keys.length} ${v.keys.length === 1 ? "key" : "keys"}.`),
           " Agents use them by name and never see a value."),
         el("p", { class: "muted figure-note" },
-          `In the last 30 days the guard held back ${g.held_30d} ${g.held_30d === 1 ? "value" : "values"} across ${g.sessions_30d} sessions.`,
+          `In the last 30 days the guard held back ${g.held_30d} ${g.held_30d === 1 ? "value" : "values"} across ${g.sessions_30d} ${g.sessions_30d === 1 ? "session" : "sessions"}.`,
           g.last_held ? ` Last one: ${day(g.last_held.at)}, ${g.last_held.what}.` : ""),
       ),
       statusPill(exposed ? "warn" : "ok", exposed ? `${exposed} need rotation` : "Names only"),
