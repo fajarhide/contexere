@@ -124,9 +124,7 @@ impl AgentIntegration for CodexIntegration {
         crate::agent_report!("\n  {}", "Codex CLI:".cyan());
 
         if config_path.exists()
-            && fs::read_to_string(&config_path)
-                .map(|c| super::names_us(&c))
-                .unwrap_or(false)
+            && fs::read_to_string(&config_path).is_ok_and(|c| registers_server(&c))
         {
             crate::agent_report!(
                 "   {:<15} {} {}",
@@ -279,7 +277,21 @@ fn server_block(exe_path: &str) -> String {
     )
 }
 
+/// Our server is in the config, under either name. A plain substring match
+/// also took `vault adopt` entries, which run the binary as `run` (#1298).
+fn registers_server(config: &str) -> bool {
+    declares_transport(config) || strip_legacy_server(config).is_some()
+}
+
 fn declares_transport(config: &str) -> bool {
+    // Parsed first, so a header with a trailing comment or odd spacing still counts and
+    // install does not append a second table Codex refuses (#1298 review).
+    if let Ok(doc) = config.parse::<toml::Table>() {
+        return doc
+            .get("mcp_servers")
+            .and_then(|s| s.get("contexere"))
+            .is_some_and(|t| t.get("command").is_some());
+    }
     let mut in_parent = false;
     for line in config.lines() {
         let t = line.trim();
@@ -706,6 +718,19 @@ name = \"Other\"
     }
 
     #[test]
+    fn adopted_entries_alone_do_not_register_our_server() {
+        let adopted = "[mcp_servers.github]\ncommand = \"/usr/local/bin/contexere\"\nargs = [\"run\", \"--env\", \"T=vault:gh\", \"--\", \"gh-mcp\"]\n";
+        assert!(!registers_server(adopted));
+
+        let ours = format!("{adopted}{}", server_block("/usr/local/bin/contexere"));
+        assert!(registers_server(&ours));
+
+        let legacy =
+            "[mcp_servers.omni]\ncommand = \"/opt/homebrew/bin/omni\"\nargs = [\"--mcp\"]\n";
+        assert!(registers_server(legacy));
+    }
+
+    #[test]
     fn an_orphaned_sub_table_counts_as_missing_a_transport() {
         let orphan =
             "[mcp_servers.contexere.tools.contexere_session]\napproval_mode = \"approve\"\n";
@@ -713,6 +738,9 @@ name = \"Other\"
 
         let complete = "[mcp_servers.contexere]\ntype = \"stdio\"\ncommand = \"/usr/local/bin/contexere\"\nargs = [\"--mcp\"]\n";
         assert!(declares_transport(complete));
+
+        let commented = "[mcp_servers.contexere] # local server\ncommand = \"/usr/local/bin/contexere\"\nargs = [\"--mcp\"]\n";
+        assert!(declares_transport(commented));
 
         // Another server's `command` is not ours.
         let other = "[mcp_servers.other]\ncommand = \"/bin/other\"\n\n[mcp_servers.contexere.tools.x]\na = 1\n";
