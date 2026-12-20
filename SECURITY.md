@@ -56,13 +56,9 @@ Earlier versions documented a `contexere trust` command and a per-project trust 
 
 ---
 
-## 2. Sandbox Environment Denylist
+## 2. Environment denylist for the MCP run tool
 
-Contexere **strips the dangerous environment variables listed in `guard/env.rs`** from child processes it manages (e.g., when routing commands through `contexere exec`). This prevents environment-based attacks where malicious env vars could hijack command execution.
-
-### Why This Matters
-
-Some environment variables can inject code into any process that reads them:
+The `contexere_run` MCP tool starts its command with **the dangerous environment variables listed in `guard/env.rs` removed**, so a variable set in the host's environment cannot inject code into a command an agent runs through it. `contexere doctor --mcp` starts the servers it probes the same way.
 
 | Variable | Risk |
 | :--- | :--- |
@@ -73,18 +69,13 @@ Some environment variables can inject code into any process that reads them:
 | `PYTHONSTARTUP` | Python executes this file on startup |
 | `JAVA_TOOL_OPTIONS` | Injects JVM arguments into every Java process |
 
-### What Contexere Blocks
+The full list covers shell injection (`BASH_ENV`, `ENV`, `ZDOTDIR`, `PROMPT_COMMAND`, `IFS`), runtime hijacking (`NODE_OPTIONS`, `PYTHONSTARTUP`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`), the dynamic linker (`LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_INSERT_LIBRARIES`), path manipulation (`PYTHONPATH`, `PYTHONHOME`, `RUBYLIB`) and git (`GIT_ASKPASS`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`).
 
-All commands that are wrapped by Contexere (e.g., `contexere exec <cmd>`) receive a **sanitized** copy of `process.env` with these categories removed:
+`contexere exec` and the hooks do **not** do this. A command run through `exec` gets your environment untouched: stripping `SSH_AUTH_SOCK`, `NODE_OPTIONS` or `PYTHONPATH` broke git, node and virtualenvs and protected nothing, since the same command runs the same way without Contexere (#1000). Earlier versions of this file said otherwise.
 
-- **Shell injection**: `BASH_ENV`, `ENV`, `ZDOTDIR`, `BASH_PROFILE`, `PROMPT_COMMAND`, `IFS`, etc.
-- **Runtime hijacking**: `NODE_OPTIONS`, `PYTHONSTARTUP`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`
-- **Dynamic linker**: `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_INSERT_LIBRARIES`, `DYLD_FORCE_FLAT_NAMESPACE`
-- **Path manipulation**: `PYTHONPATH`, `PYTHONHOME`, `RUBYLIB`
-- **Git injection**: `GIT_ASKPASS`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`
+## 3. What Contexere protects, and what it does not
 
-> [!NOTE]
-> This is transparent. You don't need to configure anything: Contexere sanitizes the environment automatically to protect command executions.
+The guarantees, the trusted base and the known holes of the vault, the credential guard and redaction are on one page in the manual: [What it protects, and what it does not](https://omni.weekndlabs.com/docs/concepts/threat-model).
 
 ---
 

@@ -160,8 +160,8 @@ pattern the value never argues, so `hunter2` and `decrypt("ghp_x")` are cut. Whe
 the value is cut: hiding a harmless value costs a re-read, and printing a real one cannot
 be undone.
 
-Redaction protects what the agent receives, not your disk. Contexere's local trace store keeps
-the raw output, secret included, for seven days.
+Contexere's local trace store keeps full output for seven days, after the same redaction, so
+a value the rules above miss is kept there as printed.
 
 ```
 [CONTEXERE: Re-injecting critical files due to Warning pressure]

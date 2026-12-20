@@ -166,4 +166,5 @@ sebelum agent melihatnya.
 `contexere vault list` dan `contexere doctor` tetap boleh. Keduanya tidak mencetak nilai.
 
 Guard bekerja pada perintah yang dikirim agent lewat hook-nya. Skrip yang membuka berkas dari
-dalam program lain ada di luar jangkauannya.
+dalam program lain ada di luar jangkauannya. [Apa yang dilindungi, dan apa yang tidak](../concepts/threat-model.md)
+mencantumkan semua batasnya, termasuk host yang tidak menerima penolakan.
