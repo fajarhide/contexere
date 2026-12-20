@@ -429,6 +429,19 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
+// #1318: one refusal in one session reads in the singular. The fixtures carry 3 and 214.
+{
+  const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
+  const vault = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/vault-list.json"), "utf8"));
+  vault.guard.held_30d = 1;
+  vault.guard.sessions_30d = 1;
+  await page.route("**/fixtures/active/vault-list.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(vault) }));
+  await page.goto(`${base}?fixture=active`);
+  await page.click('[data-screen="vault"]');
+  await expectText(page, V, ["held back 1 value before it reached an agent, across 1 session."], "vault guard singular");
+  await page.close();
+}
+
 // Final review fixes. Each block failed before its fix.
 {
   // A slow first read of one note must not land over the note opened after it.

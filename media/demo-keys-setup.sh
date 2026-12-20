@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # The throwaway project media/demo-keys.tape records in (#1315). Sourced from the repo
 # root, after `cargo build --release`. Every key is random and made fresh on each run,
-# the home directory is empty, and nothing outside $TMPDIR/contexere-demo is written.
+# the home directory is empty, and nothing outside one mktemp dir is written.
 
 export PATH="$PWD/target/release:$PATH"
-# A fixed name, so the paths `scan` prints read well on screen.
-demo_root="${TMPDIR:-/tmp}/contexere-demo"
-rm -rf "$demo_root"
+# Private to this user (mktemp -d is mode 700), so nobody else can swap app.sh in.
+demo_root="$(mktemp -d "${TMPDIR:-/tmp}/contexere-demo.XXXXXX")"
 mkdir -p "$demo_root/home" "$demo_root/myapp"
+# Every directory override goes, or the demo's `vault set` would write into a real vault.
+unset CONTEXERE_HOME CONTEXERE_CONFIG_HOME CONTEXERE_DATA_HOME
 export HOME="$demo_root/home" CONTEXERE_DB_PATH="$demo_root/home/contexere.db"
 # The recorder has no unlocked keychain; the file backend keeps the identity mode 600.
 export CONTEXERE_VAULT_BACKEND=file
