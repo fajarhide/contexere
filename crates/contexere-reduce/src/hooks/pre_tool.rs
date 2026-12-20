@@ -27,6 +27,9 @@ struct PreHookInput {
 #[derive(Deserialize, Serialize, Clone)]
 struct ToolInput {
     command: Option<String>,
+    /// Write, Edit and MultiEdit: checked against the vault, never rewritten.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_path: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -91,14 +94,24 @@ fn process_payload(input_str: &str) -> Option<String> {
 
 fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<String> {
     let parsed: PreHookInput = serde_json::from_str(input_str).ok()?;
-    let cmd_str = parsed.tool_input.command.as_ref()?;
+    let cmd = parsed.tool_input.command.as_deref();
+    let into_vault = parsed.tool_input.file_path.as_deref().filter(|path| {
+        crate::guard::secret_source::with_cwd(parsed.cwd.as_deref(), || {
+            crate::guard::secret_source::in_vault(path)
+        })
+    });
 
     // First, so no wrapper or passthrough prefix can route around it (#981). The
     // global switch stays honoured: it is the A/B control.
     let refused = if crate::guard::env::is_passthrough() {
         None
-    } else if let Some(source) =
-        crate::guard::secret_source::with_cwd(parsed.cwd.as_deref(), || {
+    } else if let Some(path) = into_vault {
+        Some((
+            crate::guard::secret_source::vault_write_denial(),
+            path.to_string(),
+        ))
+    } else if let Some(cmd_str) = cmd
+        && let Some(source) = crate::guard::secret_source::with_cwd(parsed.cwd.as_deref(), || {
             crate::guard::secret_source::printed_source(
                 cmd_str,
                 &crate::guard::secret_source::user_sources(),
@@ -106,7 +119,7 @@ fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<St
         })
     {
         Some((crate::guard::secret_source::denial(&source), source))
-    } else if crate::guard::secret_source::runs_contexere_run(cmd_str) {
+    } else if cmd.is_some_and(crate::guard::secret_source::runs_contexere_run) {
         Some((
             crate::guard::secret_source::run_denial(),
             "contexere run".to_string(),
@@ -138,6 +151,7 @@ fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<St
         }))
         .ok();
     }
+    let cmd_str = cmd?;
 
     // Claude Code refuses `omni exec ... git` in a worktree-isolated agent (#905); the post-hook
     // still distills.
@@ -235,6 +249,26 @@ mod tests {
     fn tells_codex_apart_from_claude_by_the_payload_alone() {
         assert_eq!(host_from_payload(None, true), Some("codex_cli"));
         assert_eq!(host_from_payload(None, false), None);
+    }
+
+    #[test]
+    fn refuses_writes_into_the_vault_and_allows_others() {
+        let home = dirs::home_dir().expect("a home dir");
+        let identity = home.join(".contexere/vault/identity");
+        let project = std::env::temp_dir().join("proj/identity");
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("audit.jsonl");
+        for tool in ["Write", "Edit", "MultiEdit"] {
+            let payload = |path: &std::path::Path| {
+                json!({"tool_name": tool, "tool_input": {"file_path": path}}).to_string()
+            };
+            let reply = process_payload_at(&payload(&identity), &log).expect("a refusal");
+            assert!(
+                reply.contains("deny") && reply.contains("vault"),
+                "{tool}: {reply}"
+            );
+            assert_eq!(process_payload_at(&payload(&project), &log), None, "{tool}");
+        }
     }
 
     fn deny_payload() -> String {
