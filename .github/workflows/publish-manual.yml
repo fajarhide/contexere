@@ -1,24 +1,21 @@
 # The manual's source lives here and is published by weekndlabs/omni-pages,
-# which clones this repository during its own Vercel build. Vercel builds that
-# project when that project is pushed and at no other time, so without this a
-# change to docs/website/ sits merged and unpublished until something unrelated
-# happens to deploy over there. That is exactly what #487 did: merged at 09:48,
-# still not serving at 12:00, because the last build was an unrelated merge.
+# whose build clones this repository and renders docs/website. That site is a
+# Cloudflare Worker deployed with wrangler and has no CI of its own, so a change
+# to docs/website/ sits merged and unpublished until someone deploys it by hand.
+# That is what #487 did on the old host, and what #1313 found again after the
+# move from Vercel: the old deploy hook pointed at a deleted project and every
+# run failed.
 #
-# One POST to a Vercel Deploy Hook is the whole mechanism. It carries no payload
-# and grants nothing: the URL is the credential, which is why it is a secret and
-# not a repository variable.
+# So this job builds omni-pages from its main branch and deploys it. The build
+# downloads mdBook and clones this repository itself; nothing here is cached.
 #
-# Setting it up, once:
-#   Vercel > omni-pages > Settings > Git > Deploy Hooks > Create Hook
-#     name   publish-manual
-#     branch main
-#   then paste the URL into
-#   Settings > Secrets and variables > Actions > New repository secret
-#     name   OMNI_PAGES_DEPLOY_HOOK
+# Setting it up, once, in Settings > Secrets and variables > Actions:
+#   CLOUDFLARE_API_TOKEN   an API token with Account > Workers Scripts > Edit
+#                          and Zone > Workers Routes > Edit on weekndlabs.com
+#   CLOUDFLARE_ACCOUNT_ID  the account that owns the omni-pages worker
 #
-# Without the secret this job skips rather than fails, so a fork does not get a
-# red tick for a hook it has no business holding.
+# Without the token this job skips rather than fails, so a fork does not get a
+# red tick for a credential it has no business holding.
 name: Publish manual
 
 on:
@@ -40,23 +37,48 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
-      - name: Ask omni-pages to rebuild
-        env:
-          HOOK: ${{ secrets.OMNI_PAGES_DEPLOY_HOOK }}
+      - name: Check the token is set
+        id: gate
         run: |
-          set -euo pipefail
-          if [ -z "${HOOK:-}" ]; then
-            echo "OMNI_PAGES_DEPLOY_HOOK is not set, so the manual will not"
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "CLOUDFLARE_API_TOKEN is not set, so the manual will not"
             echo "republish until omni-pages is deployed some other way."
             echo "See the header of this workflow for how to create it."
-            exit 0
+            echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
-          # Vercel answers 201 with a job id. Fail loudly on anything else: a
-          # deleted or rotated hook returns 404, and a silent skip there is how
-          # this stops working without anyone noticing.
-          code="$(curl -sS -X POST -o /tmp/hook.json -w '%{http_code}' "${HOOK}")"
-          echo "deploy hook answered ${code}"
-          cat /tmp/hook.json
-          echo
-          [ "${code}" = "201" ] || { echo "expected 201"; exit 1; }
+
+      - if: steps.gate.outputs.skip != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: weekndlabs/omni-pages
+          ref: main
+          persist-credentials: false
+
+      - if: steps.gate.outputs.skip != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Build the site
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy
+        if: steps.gate.outputs.skip != 'true'
+        run: npx -y wrangler@4 deploy
+
+      # A deploy that reports success but serves nothing is the failure this
+      # job exists to catch, so read the page back.
+      - name: Check the manual answers
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          code="$(curl -sS -o /dev/null -w '%{http_code}' https://omni.weekndlabs.com/docs/)"
+          echo "/docs/ answered ${code}"
+          [ "${code}" = "200" ]
