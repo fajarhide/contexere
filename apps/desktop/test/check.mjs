@@ -416,10 +416,12 @@ for (const scheme of ["light", "dark"]) {
   vault.keys[0].secret = "SHOULD-NEVER-RENDER";
   vault.keys[0].uses[0].value = "SHOULD-NEVER-RENDER";
   vault.keys[4].last_use = null;
+  vault.guard.held_30d = 1;
+  vault.guard.sessions_30d = 1; // #1318: one of each reads in the singular
   await page.route("**/fixtures/active/vault-list.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(vault) }));
   await page.goto(`${base}?fixture=active`);
   await page.click('[data-screen="vault"]');
-  await expectText(page, V, ["Not used yet"], "vault never used");
+  await expectText(page, V, ["Not used yet", "held back 1 value across 1 session."], "vault never used, singular counts");
   await page.click(`${V} [data-key="registry-token"]`);
   await page.locator(`${V} .inline-title`, { hasText: "registry-token" }).waitFor();
   if ((await page.content()).includes("SHOULD-NEVER-RENDER")) fail("vault: a value field reached the page");
