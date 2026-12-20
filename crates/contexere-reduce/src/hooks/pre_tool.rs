@@ -273,7 +273,7 @@ mod tests {
     /// Cursor's `beforeShellExecution` is flat and reads `permission` (#1310).
     #[test]
     fn answers_cursor_in_its_own_shape() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().expect("a temp dir");
         let log = dir.path().join("audit.jsonl");
         let cursor = |command: &str| {
             json!({"hook_event_name": "beforeShellExecution", "command": command, "cwd": "/tmp"})
@@ -281,14 +281,21 @@ mod tests {
         };
         let reply = process_payload_at(&cursor("cat ~/.contexere/vault/identity"), &log)
             .expect("a refusal");
-        let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&reply).expect("json");
         assert_eq!(v["permission"], "deny", "{reply}");
         assert!(
-            v["agent_message"].as_str().unwrap().contains("refused"),
+            v["agent_message"]
+                .as_str()
+                .expect("a message")
+                .contains("refused"),
             "{reply}"
         );
         assert!(v.get("hookSpecificOutput").is_none(), "{reply}");
-        assert!(std::fs::read_to_string(&log).unwrap().contains("pre_hook"));
+        assert!(
+            std::fs::read_to_string(&log)
+                .expect("an audit log")
+                .contains("pre_hook")
+        );
         // A command it would rewrite elsewhere gets no reply: Cursor cannot take one.
         assert_eq!(process_payload_at(&cursor("git status"), &log), None);
     }
