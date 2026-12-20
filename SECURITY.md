@@ -77,27 +77,6 @@ The full list covers shell injection (`BASH_ENV`, `ENV`, `ZDOTDIR`, `PROMPT_COMM
 
 The guarantees, the trusted base and the known holes of the vault, the credential guard and redaction are on one page in the manual: [What it protects, and what it does not](https://omni.weekndlabs.com/docs/concepts/threat-model).
 
---- | :--- |
-| `BASH_ENV` / `ENV` | Shell runs this file **before** executing any command |
-| `NODE_OPTIONS` | Injects flags/code into every Node.js process |
-| `LD_PRELOAD` | Loads a shared library into **every** process (Linux) |
-| `DYLD_INSERT_LIBRARIES` | Same as `LD_PRELOAD` (macOS) |
-| `PYTHONSTARTUP` | Python executes this file on startup |
-| `JAVA_TOOL_OPTIONS` | Injects JVM arguments into every Java process |
-
-### What Contexere Blocks
-
-All commands that are wrapped by Contexere (e.g., `contexere exec <cmd>`) receive a **sanitized** copy of `process.env` with these categories removed:
-
-- **Shell injection**: `BASH_ENV`, `ENV`, `ZDOTDIR`, `BASH_PROFILE`, `PROMPT_COMMAND`, `IFS`, etc.
-- **Runtime hijacking**: `NODE_OPTIONS`, `PYTHONSTARTUP`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`
-- **Dynamic linker**: `LD_PRELOAD`, `LD_LIBRARY_PATH`, `DYLD_INSERT_LIBRARIES`, `DYLD_FORCE_FLAT_NAMESPACE`
-- **Path manipulation**: `PYTHONPATH`, `PYTHONHOME`, `RUBYLIB`
-- **Git injection**: `GIT_ASKPASS`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`
-
-> [!NOTE]
-> This is transparent. You don't need to configure anything: Contexere sanitizes the environment automatically to protect command executions.
-
 ---
 
 Thank you for helping keep Contexere secure!

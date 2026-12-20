@@ -168,8 +168,8 @@ pola lainnya nilai tidak pernah ikut menentukan, jadi `hunter2` dan `decrypt("gh
 dipotong. Kalau ragu, nilainya dipotong: menyembunyikan nilai yang aman hanya berongkos satu
 baca ulang, sedangkan mencetak kredensial asli tidak bisa ditarik kembali.
 
-Redaksi melindungi apa yang diterima agent, bukan disk Anda. Penyimpanan trace lokal Contexere
-menyimpan keluaran mentahnya, termasuk kredensialnya, selama tujuh hari.
+Penyimpanan trace lokal Contexere menyimpan keluaran utuh selama tujuh hari, setelah redaksi
+yang sama, jadi nilai yang lolos dari aturan di atas tersimpan di sana apa adanya.
 
 ```
 [CONTEXERE: Re-injecting critical files due to Warning pressure]

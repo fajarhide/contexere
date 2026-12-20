@@ -84,9 +84,10 @@ Each of these is real today. Where an issue tracks it, the number is given.
 - **Some output is delivered as printed.** A command the host reports as failed, and
   Claude Code output of 30,000 bytes or more, come back untouched: the host does not let
   the hook replace them.
-- **Your disk keeps raw output.** The local trace store holds the output before
-  redaction, secrets included, for seven days (`CONTEXERE_TRACE_RETENTION_DAYS`).
-  Redaction protects what the agent receives, not the database.
+- **Your disk keeps what the redactor missed.** The local trace store holds full command
+  output for seven days (`CONTEXERE_TRACE_RETENTION_DAYS`). It goes through the same
+  redactor before it is saved, so a secret the redactor does not recognise is kept there
+  as printed.
 - **Key use is not logged yet.** The audit log records refusals; it does not record each
   time an adopted MCP server starts with a key (#1098).
 - **Our own leak test has limits.** The end-to-end canary run ([Testing](../develop/testing.md))

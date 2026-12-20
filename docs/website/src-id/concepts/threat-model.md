@@ -87,9 +87,10 @@ Semua ini nyata hari ini. Kalau ada issue yang melacaknya, nomornya disebut.
 - **Sebagian keluaran dikirim apa adanya.** Perintah yang dilaporkan host gagal, dan keluaran
   Claude Code sebesar 30.000 byte atau lebih, kembali tanpa diubah: host tidak mengizinkan
   hook menggantinya.
-- **Disk Anda menyimpan keluaran mentah.** Penyimpanan trace lokal menyimpan keluaran sebelum
-  redaksi, termasuk rahasianya, selama tujuh hari (`CONTEXERE_TRACE_RETENTION_DAYS`).
-  Redaksi melindungi apa yang diterima agent, bukan database-nya.
+- **Disk Anda menyimpan apa yang terlewat oleh redaksi.** Penyimpanan trace lokal menyimpan
+  keluaran perintah utuh selama tujuh hari (`CONTEXERE_TRACE_RETENTION_DAYS`). Keluaran itu
+  melewati redaksi yang sama sebelum disimpan, jadi rahasia yang tidak dikenali redaksi
+  tersimpan di sana apa adanya.
 - **Pemakaian kunci belum dicatat.** Log audit mencatat penolakan; ia tidak mencatat setiap kali
   server MCP yang di-adopt dijalankan dengan sebuah kunci (#1098).
 - **Tes kebocoran kami sendiri punya batas.** Uji canary ujung ke ujung
