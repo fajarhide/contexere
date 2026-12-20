@@ -24,7 +24,8 @@ sini yang bisa mengubah apa yang dilakukan perintah Anda.
 
 ## Apa yang dilakukan masing-masing
 
-**Pre-tool** menolak perintah yang akan mencetak sumber kredensial. Di Codex dan Gemini
+**Pre-tool** menolak perintah yang akan mencetak sumber kredensial, di host yang menuruti
+penolakannya ([host mana saja](../concepts/threat-model.md#celah-yang-sudah-diketahui)). Di Codex dan Gemini
 CLI ia juga bisa menulis ulang perintah menjadi `contexere exec`, membungkus **seluruh**
 string perintahnya, termasuk pengalihan keluaran, sehingga berkas log di disk dari sebuah
 perintah yang cocok bisa ternyata versi sulingannya. Patahkan awalannya

@@ -23,7 +23,8 @@ reply is rewritten, which is why nothing here can change what your command did.
 
 ## What each one does
 
-**Pre-tool** refuses a command that would print a credential source. On Codex and Gemini
+**Pre-tool** refuses a command that would print a credential source, on hosts that honour its
+refusal ([which ones](../concepts/threat-model.md#known-holes)). On Codex and Gemini
 CLI it can also rewrite a command into `contexere exec`, wrapping the **entire** command
 string, redirection included, so a matched command's log file on disk can turn out to be
 the distilled version. Break the prefix (`env cargo test`) when you need the raw log.

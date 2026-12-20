@@ -162,4 +162,5 @@ that the hook sees has an age identity masked before the agent sees it.
 `contexere vault list` and `contexere doctor` stay allowed. They print no values.
 
 The guard works on the commands an agent sends through its hook. A script that opens a file
-from inside another program is outside it.
+from inside another program is outside it. [What it protects, and what it does not](../concepts/threat-model.md)
+lists every limit, including the hosts where a refusal does not arrive.

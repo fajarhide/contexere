@@ -10,6 +10,7 @@
 - [Nothing is deleted](concepts/nothing-is-deleted.md)
 - [The ledger](concepts/the-ledger.md)
 - [What it refuses to touch](concepts/format-safety.md)
+- [What it protects, and what it does not](concepts/threat-model.md)
 - [What it costs](concepts/what-it-costs.md)
 
 # Using it

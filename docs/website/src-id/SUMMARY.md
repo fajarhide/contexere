@@ -10,6 +10,7 @@
 - [Tidak ada yang dihapus](concepts/nothing-is-deleted.md)
 - [Ledger](concepts/the-ledger.md)
 - [Yang tidak pernah disentuh](concepts/format-safety.md)
+- [Apa yang dilindungi, dan apa yang tidak](concepts/threat-model.md)
 - [Berapa ongkosnya](concepts/what-it-costs.md)
 
 # Memakai Contexere
