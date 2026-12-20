@@ -595,7 +595,7 @@ dialog pre {
 }
 
 @media (max-width: 760px) {
-  .quiet, .copy-btn, .link, .segmented button { min-height: 44px; }
+  .quiet, .copy-btn, .link, .segmented button, .sort { min-height: 44px; }
   .hero-card { padding: 16px; }
   .hero-metrics { gap: 8px 10px; }
   .metric-val { font-size: 17px; }

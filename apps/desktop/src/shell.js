@@ -397,7 +397,7 @@ $("ribbon").addEventListener("keydown", (ev) => {
   const keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
   const step = /** @type {Record<string, number>} */ (keys)[ev.key];
   if (!step) return;
-  const buttons = /** @type {HTMLElement[]} */ ([...$("ribbon").querySelectorAll("button:not([hidden])")]);
+  const buttons = /** @type {HTMLElement[]} */ ([...$("ribbon").querySelectorAll("button")]).filter((b) => b.getClientRects().length); // CSS hides Find on a phone
   const i = buttons.indexOf(/** @type {HTMLElement} */ (document.activeElement));
   if (i < 0) return;
   ev.preventDefault();

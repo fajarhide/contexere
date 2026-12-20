@@ -686,7 +686,7 @@ mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: va
 #switcher .hint { margin: 10px 0 0; font-size: 12px; }
 
 @media (max-width: 760px) {
-  .folder, .file, .showas select { min-height: 44px; }
+  .folder, .file, .showas select, .keys-table .wl, .linkrow li > .wl { min-height: 44px; }
   .pane-tabs button, .side-link, .search { min-height: 44px; }
   .flag .pair { grid-template-columns: 1fr; }
   .reads li { grid-template-columns: 1fr; }

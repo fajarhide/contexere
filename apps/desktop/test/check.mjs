@@ -630,6 +630,15 @@ for (const scheme of ["light", "dark"]) {
   if ((await page.evaluate(() => document.getElementById("shell")?.dataset.drawer)) !== "left") fail("phone: the file drawer did not open");
   await page.keyboard.press("Escape");
   if ((await page.evaluate(() => document.getElementById("shell")?.dataset.drawer)) !== "") fail("phone: Escape did not close the drawer");
+  // Find is hidden by CSS here, so arrows must step over it rather than stall.
+  const stuck = await page.evaluate(() => {
+    const shown = [...document.querySelectorAll("#ribbon button")].filter((b) => b.getClientRects().length);
+    const last = /** @type {HTMLElement} */ (shown[shown.length - 1]);
+    last.focus();
+    last.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    return document.activeElement === last;
+  });
+  if (stuck) fail("phone: ArrowLeft from the last ribbon button left focus where it was");
   const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input")]
     .filter((b) => {
       const r = b.getBoundingClientRect();
@@ -708,8 +717,10 @@ for (const width of [1024, 375]) {
 
   // Clipboard API unavailable fallback: does not throw and keeps UI responsive.
   await page.evaluate(() => {
+    const real = navigator.clipboard;
+    /** @type {any} */ (window).realClip = real;
     Object.defineProperty(navigator, "clipboard", {
-      value: { writeText: () => Promise.reject(new Error("blocked")) },
+      value: { writeText: () => Promise.reject(new Error("blocked")), readText: () => real.readText() },
       configurable: true,
     });
   });
@@ -717,6 +728,17 @@ for (const width of [1024, 375]) {
   await page.waitForTimeout(150);
   const fbText = await page.locator(`${V} .card.flag .copy-btn`).textContent();
   if (fbText !== "Copied" && fbText !== "Select text") fail(`copy fallback: unexpected label "${fbText}"`);
+
+  // The same fallback inside the modal Original output dialog must still copy.
+  await page.evaluate(() => /** @type {any} */ (window).realClip.writeText("empty"));
+  await page.click('[data-screen="activity"]');
+  await page.getByRole("button", { name: /Show the original output/ }).first().click();
+  await page.locator("#original[open]").waitFor();
+  await page.waitForFunction(() => !document.getElementById("original-body")?.textContent?.startsWith("Loading"), null, { timeout: 4000 });
+  await page.click("#original-copy");
+  await expectText(page, "#original-copy", ["Copied"], "original copy fallback feedback");
+  if (!(await page.evaluate(() => navigator.clipboard.readText())).includes("Compiling crate_1")) fail("original copy fallback: clipboard did not receive output");
+  await page.keyboard.press("Escape");
 
   if (errors.length) fail(`new ux checks: console ${errors.join(" | ")}`);
   await context.close();
