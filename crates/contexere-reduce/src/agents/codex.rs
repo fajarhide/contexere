@@ -125,8 +125,7 @@ impl AgentIntegration for CodexIntegration {
 
         if config_path.exists()
             && fs::read_to_string(&config_path)
-                .map(|c| super::names_us(&c))
-                .unwrap_or(false)
+                .is_ok_and(|c| registers_server(&c))
         {
             crate::agent_report!(
                 "   {:<15} {} {}",
@@ -277,6 +276,12 @@ fn server_block(exe_path: &str) -> String {
         "\n[mcp_servers.contexere]\ntype = \"stdio\"\ncommand = {}\nargs = [\"--mcp\"]\n",
         toml::Value::String(exe_path.to_string())
     )
+}
+
+/// Our server is in the config, under either name. A plain substring match
+/// also took `vault adopt` entries, which run the binary as `run` (#1298).
+fn registers_server(config: &str) -> bool {
+    declares_transport(config) || strip_legacy_server(config).is_some()
 }
 
 fn declares_transport(config: &str) -> bool {
@@ -703,6 +708,18 @@ name = \"Other\"
         );
         let theirs = "[mcp_servers.omni]\ncommand = \"/opt/their/tool\"\n";
         assert!(strip_legacy_server(theirs).is_none());
+    }
+
+    #[test]
+    fn adopted_entries_alone_do_not_register_our_server() {
+        let adopted = "[mcp_servers.github]\ncommand = \"/usr/local/bin/contexere\"\nargs = [\"run\", \"--env\", \"T=vault:gh\", \"--\", \"gh-mcp\"]\n";
+        assert!(!registers_server(adopted));
+
+        let ours = format!("{adopted}{}", server_block("/usr/local/bin/contexere"));
+        assert!(registers_server(&ours));
+
+        let legacy = "[mcp_servers.omni]\ncommand = \"/opt/homebrew/bin/omni\"\nargs = [\"--mcp\"]\n";
+        assert!(registers_server(legacy));
     }
 
     #[test]
