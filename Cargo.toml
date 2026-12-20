@@ -70,6 +70,12 @@ insta = "1"
 # published token figure that came from a bytes divisor is not a token figure.
 tiktoken-rs = "0.12"
 
+# Backtraces keep file and line; a debugger loses local variables. Measured on the
+# 4-core build host (#1303): a test rebuild after one edit 13-16 s to 8 s, a cold
+# test build 91 s to 76 s, the debug target dir 5.8 GB to 2.9 GB.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = 3
 lto = "thin"
