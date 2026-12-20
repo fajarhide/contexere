@@ -51,16 +51,20 @@ per screen, layouts that differ where the content differs, motion limited to sta
 The window is laid out like Obsidian's desktop app, the owner's choice on 2026-12-08 after
 seeing a single-column mockup. Colour and type stay as above; only the layout is borrowed.
 
-- **Ribbon** on the left: one icon per screen (Agents, Savings, Activity, Workspace, Vault),
-  then the quick switcher and Check again. Each icon is named on hover and focus.
+- **Ribbon** on the left: the Contexere arc mark at the top, then labeled icons for each screen
+  (Agents, Savings, Activity, Notes, Vault), Find (quick switcher) and Refresh.
 - **File list** on the left, with a Search tab: the Workspace repo's four folders, one level
-  deep. It folds away with the button at the left of the tab bar.
+  deep, each with its note count and a warning dot when a note inside has a conflict. It folds
+  away with the button at the left of the tab bar.
 - **Tabs** for what is open, each with its own back and forward history. A click replaces
   the open tab, Ctrl or Cmd click and middle click open a new one. There is one Vault tab.
 - **Links and agents** on the right, only while a note is open: what links to it, what it
   links to, and which agents read it.
 - **Status bar**: the open note's backlinks and words, the machines, the sync state. A
   conflict opens from it.
+- **Summary cards and copy boxes**: each screen opens with a raised summary card built only
+  from real CLI numbers, and every suggested CLI or MCP command includes a one-click Copy
+  button (the app itself stays strictly read-only).
 
 Shades frame the reading surface: ribbon, tab bar and status bar on `panel`, sidebars on
 `sunk`, the open tab on `paper`. The one accent marks the open note, the pressed screen and

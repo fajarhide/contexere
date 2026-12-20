@@ -1,7 +1,9 @@
 // @ts-check
 // Savings: what Contexere kept out of the agents' context, by period, command and agent.
 import { stats } from "../data.js";
-import { el, count, bytes, keptBar, showLoading } from "../ui.js";
+import {
+  el, count, bytes, keptBar, keptLegend, showLoading, pageHead, metric, statusPill,
+} from "../ui.js";
 
 const PERIOD_NAMES = { today: "Today", this_week: "This week", all_time: "All time" };
 const PERIOD_PHRASE = { today: "today", this_week: "this week", all_time: "since you installed it" };
@@ -25,6 +27,7 @@ export async function renderSavings(panel) {
   const all = s.periods.find((p) => p.label === "all_time");
   if (!all || all.commands === 0) {
     panel.replaceChildren(
+      pageHead("Savings"),
       el("div", { class: "state" },
         el("h3", null, "Nothing measured yet"),
         el("p", null, "Savings show up here after your agent runs its first command through Contexere."),
@@ -38,11 +41,15 @@ export async function renderSavings(panel) {
     const saved = Math.max(0, p.input_tokens - p.output_tokens);
     const phrase = /** @type {Record<string, string>} */ (PERIOD_PHRASE)[p.label] ?? "";
 
-    const buttons = el("div", { class: "periods", role: "group", "aria-label": "Period" },
+    const buttons = el("div", { class: "segmented", role: "group", "aria-label": "Period" },
       ...s.periods.map((x) => {
-        const b = el("button", { class: "quiet", type: "button", "aria-pressed": String(x.label === p.label) },
+        const b = el("button", { type: "button", "aria-pressed": String(x.label === p.label) },
           /** @type {Record<string, string>} */ (PERIOD_NAMES)[x.label] ?? x.label);
-        b.addEventListener("click", () => { period = x.label; draw(); /** @type {HTMLElement | null} */ (panel.querySelector(`[aria-pressed="true"]`))?.focus(); });
+        b.addEventListener("click", () => {
+          period = x.label;
+          draw();
+          /** @type {HTMLElement | null} */ (panel.querySelector(`[aria-pressed="true"]`))?.focus();
+        });
         return b;
       }),
     );
@@ -56,7 +63,19 @@ export async function renderSavings(panel) {
     const note = el("p", { class: "muted figure-note" },
       p.commands === 0
         ? "Pick a longer period to see earlier savings."
-        : `${count(p.commands)} commands, ${Math.round(p.savings_pct)}% less to read than the raw output. ${p.measurement_method === "estimated" ? "Token counts are estimated." : ""}`,
+        : `${count(p.commands)} ${p.commands === 1 ? "command" : "commands"}, ${Math.round(p.savings_pct)}% less to read than the raw output.${p.measurement_method === "estimated" ? " Token counts are estimated." : ""}`,
+    );
+
+    const hero = el("section", { class: "hero-card" },
+      el("div", { class: "hero-top" },
+        el("div", null, lead, note),
+        p.commands > 0 && statusPill("ok", `${Math.round(p.savings_pct)}% shorter`),
+      ),
+      p.commands > 0 && el("div", { class: "hero-metrics" },
+        metric(count(p.commands), p.commands === 1 ? "Command" : "Commands"),
+        metric(count(p.input_tokens), "Raw tokens"),
+        metric(count(p.output_tokens), "Sent to agent", "accent"),
+      ),
     );
 
     const order = SORTS[sort.key].by;
@@ -67,8 +86,6 @@ export async function renderSavings(panel) {
     const header = (/** @type {keyof typeof SORTS} */ key) => {
       const col = SORTS[key];
       const active = sort.key === key;
-      // The arrow sits on the inner side, so a number column's label stays flush
-      // with its right-aligned figures.
       const arrow = active && el("span", { class: "arrow", "aria-hidden": "true" }, sort.desc ? "↓" : "↑");
       const b = col.num
         ? el("button", { class: "sort", type: "button" }, arrow, col.label)
@@ -86,34 +103,49 @@ export async function renderSavings(panel) {
       }, b);
     };
 
-    const table = el("div", { class: "table-wrap" },
-      el("table", null,
-        el("thead", null, el("tr", null,
-          header("command"),
-          header("count"),
-          header("saved"),
-          header("pct"),
-          el("th", { scope: "col", class: "bar" }, el("span", { class: "muted" }, "What reached the agent")),
-        )),
-        el("tbody", null, ...rows.map((c) =>
-          el("tr", null,
-            el("td", { class: "mono" }, c.command),
-            el("td", { class: "num" }, count(c.count)),
-            el("td", { class: "num" }, bytes(c.bytes_saved)),
-            el("td", { class: "num" }, c.savings_pct > 0 ? `${Math.round(c.savings_pct)}%` : "passed through"),
-            el("td", { class: "bar" }, keptBar(1 - c.savings_pct / 100, `${Math.round(100 - c.savings_pct)}% of the output reached the agent`)),
-          ),
-        )),
+    const table = el("div", { class: "table-card" },
+      el("div", { class: "table-wrap" },
+        el("table", null,
+          el("thead", null, el("tr", null,
+            header("command"),
+            header("count"),
+            header("saved"),
+            header("pct"),
+            el("th", { scope: "col", class: "bar" }, "Share sent"),
+          )),
+          el("tbody", null, ...rows.map((c) =>
+            el("tr", null,
+              el("td", { class: "mono" }, c.command),
+              el("td", { class: "num" }, count(c.count)),
+              el("td", { class: "num" }, bytes(c.bytes_saved)),
+              el("td", { class: "num" }, c.savings_pct > 0 ? `${Math.round(c.savings_pct)}%` : "passed through"),
+              el("td", { class: "bar" }, keptBar(1 - c.savings_pct / 100, `${Math.round(100 - c.savings_pct)}% of the output reached the agent`)),
+            ),
+          )),
+        ),
       ),
     );
 
-    const nodes = [buttons, lead, note, el("h2", null, "By command, all time"), table];
+    /** @type {Node[]} */
+    const nodes = [
+      pageHead("Savings", buttons),
+      hero,
+      el("div", { class: "section-head" }, el("h2", null, "By command, all time"), keptLegend()),
+      table,
+    ];
     if (s.agents.length) {
       nodes.push(
         el("h2", null, "By agent, all time"),
         el("ul", { class: "rows" }, ...s.agents.map((a) =>
-          el("li", null, el("span", { class: "name" }, a.agent),
-            el("span", { class: "muted" }, `${count(a.count)} commands, ${Math.round(a.savings_pct)}% shorter`)),
+          el("li", null,
+            el("div", { class: "row-main" },
+              el("span", { class: "name" }, a.agent),
+              el("span", { class: "row-sub" }, `${count(a.count)} ${a.count === 1 ? "command" : "commands"}, ${Math.round(a.savings_pct)}% shorter`),
+            ),
+            el("div", { class: "row-side" },
+              el("div", { class: "agent-bar" }, keptBar(1 - a.savings_pct / 100, `${Math.round(100 - a.savings_pct)}% reached ${a.agent}`)),
+            ),
+          ),
         )),
       );
     }

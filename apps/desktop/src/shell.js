@@ -280,6 +280,7 @@ async function openSwitcher() {
   swAll = [];
   drawSwitcher();
   sw.showModal();
+  swInput.focus();
   swAll = await switcherSource().catch(() => []);
   drawSwitcher();
 }
@@ -297,6 +298,7 @@ swInput.addEventListener("keydown", (ev) => {
 });
 // A click on the backdrop closes it, as Escape does.
 sw.addEventListener("click", (ev) => { if (ev.target === sw) sw.close(); });
+sw.querySelector("[data-switcher-close]")?.addEventListener("click", () => sw.close());
 $("search").addEventListener("input", (ev) => {
   if (searchRender) searchRender($("search-results"), /** @type {HTMLInputElement} */ (ev.target).value.trim());
 });

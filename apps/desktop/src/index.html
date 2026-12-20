@@ -12,27 +12,41 @@
 <body class="shell-body">
   <div class="shell" id="shell">
     <nav class="ribbon" id="ribbon" aria-label="Screens">
+      <div class="ribbon-brand" aria-hidden="true" title="Contexere">
+        <svg viewBox="0 0 40 40" width="26" height="26">
+          <path d="M29.1,12.9 A11.6,11.6 0 1 0 29.1,27.1" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" opacity="0.38"/>
+          <path d="M25.5,13.5 A8.5,8.5 0 1 0 25.5,26.5" stroke="currentColor" stroke-width="2.6" fill="none" stroke-linecap="round" opacity="0.65"/>
+          <path d="M22.6,15.2 A5.5,5.5 0 1 0 22.6,24.8" stroke="var(--accent)" stroke-width="2.8" fill="none" stroke-linecap="round"/>
+        </svg>
+      </div>
       <button type="button" data-screen="agents" aria-label="Agents" hidden>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="9" rx="1.5"/><path d="M7 16.5h6M10 13v3.5"/></svg>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3.5" width="14" height="9.5" rx="2"/><path d="M7 16.5h6M10 13v3.5"/></svg>
+        <span class="rib-label" aria-hidden="true">Agents</span>
       </button>
       <button type="button" data-screen="savings" aria-label="Savings" hidden>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16V9M8.5 16V5M13 16v-4M17 16H3"/></svg>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 16V9.5M10 16V4.5M15.5 16v-4.5M3 16h14"/></svg>
+        <span class="rib-label" aria-hidden="true">Savings</span>
       </button>
       <button type="button" data-screen="activity" aria-label="Activity" hidden>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h9M3 15h11"/></svg>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 5.5h13M3.5 10h8.5M3.5 14.5h10.5"/></svg>
+        <span class="rib-label" aria-hidden="true">Activity</span>
       </button>
       <button type="button" data-screen="note" aria-label="Workspace" hidden>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h5l1.5 2H17v8.5H3z"/></svg>
+        <span class="rib-label" aria-hidden="true">Notes</span>
       </button>
       <button type="button" data-screen="vault" aria-label="Vault" hidden>
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="10" r="3.5"/><path d="M10.5 10H17M14.5 10v2.5M16.5 10v2"/></svg>
+        <span class="rib-label" aria-hidden="true">Vault</span>
       </button>
       <span class="ribbon-gap" aria-hidden="true"></span>
-      <button type="button" data-switcher aria-label="Open a note (Ctrl+O)" hidden>
+      <button type="button" data-switcher aria-label="Open a note (Ctrl+O)" title="Open a note (Ctrl/Cmd+O)" hidden>
         <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5"/><path d="M12 12l4.5 4.5"/></svg>
+        <span class="rib-label" aria-hidden="true">Find</span>
       </button>
-      <button type="button" id="refresh" aria-label="Check again">
+      <button type="button" id="refresh" aria-label="Check again" title="Check again">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5v3h-3"/></svg>
+        <span class="rib-label" aria-hidden="true">Refresh</span>
       </button>
       <span class="ribbon-ver" id="version" hidden></span>
     </nav>
@@ -53,11 +67,11 @@
     <main class="center">
       <h1 class="sr-only">Contexere</h1>
       <div class="tabbar">
-        <button type="button" class="edge" data-toggle="left" aria-label="Show or hide the file list" aria-controls="left">
+        <button type="button" class="edge" data-toggle="left" aria-label="Show or hide the file list" aria-controls="left" title="Toggle files">
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M8 4v12"/></svg>
         </button>
         <ul class="tabs-open" id="tabs" aria-label="Open tabs"></ul>
-        <button type="button" class="edge" data-toggle="right" aria-label="Show or hide links and agents" aria-controls="right">
+        <button type="button" class="edge" data-toggle="right" aria-label="Show or hide links and agents" aria-controls="right" title="Toggle links and agents">
           <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M12 4v12"/></svg>
         </button>
       </div>
@@ -80,16 +94,22 @@
   <footer class="status" id="status" hidden></footer>
 
   <dialog id="switcher" aria-labelledby="switcher-label">
-    <label id="switcher-label" class="find" for="switcher-input">Open a note</label>
-    <input class="search" id="switcher-input" type="text" role="combobox" aria-expanded="true" aria-controls="switcher-list" aria-autocomplete="list" autocomplete="off" placeholder="Type a name">
+    <div class="dialog-head">
+      <label id="switcher-label" class="switcher-title" for="switcher-input">Open a note</label>
+      <button class="quiet small-btn" type="button" data-switcher-close>Esc</button>
+    </div>
+    <input class="search" id="switcher-input" type="text" role="combobox" aria-expanded="true" aria-controls="switcher-list" aria-autocomplete="list" autocomplete="off" autofocus placeholder="Type a note name">
     <ul id="switcher-list" role="listbox" aria-label="Notes"></ul>
-    <p class="muted hint">Up and down to move, Enter to open, Ctrl+Enter for a new tab, Esc to close.</p>
+    <p class="muted hint">Up and down to move, Enter to open, Ctrl/Cmd+Enter for a new tab.</p>
   </dialog>
 
   <dialog id="original" aria-labelledby="original-title">
     <div class="dialog-head">
       <h2 id="original-title">Original output</h2>
-      <button class="quiet" type="button" data-close>Close</button>
+      <div class="dialog-actions">
+        <button class="quiet small-btn" type="button" id="original-copy">Copy output</button>
+        <button class="quiet small-btn" type="button" data-close>Close</button>
+      </div>
     </div>
     <p class="muted" id="original-cmd"></p>
     <pre id="original-body" tabindex="0"></pre>

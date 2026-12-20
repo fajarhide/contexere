@@ -268,7 +268,7 @@ for (const scheme of ["light", "dark"]) {
   await page.click("[data-back]");
   await expectText(page, `${V} .inline-title`, ["release-cli"], "workspace history");
   // Ctrl+click opens a second tab.
-  await page.click('.file[data-go="build-vm"]', { modifiers: ["Control"] });
+  await page.click('.file[data-go="build-vm"]', { modifiers: ["ControlOrMeta"] });
   if ((await page.locator(".otab").count()) !== 2) fail("workspace: Ctrl+click did not open a new tab");
   if (errors.length) fail(`workspace: console ${errors.join(" | ")}`);
   await shot(page, "workspace-note-light-1024");
@@ -481,7 +481,7 @@ for (const scheme of ["light", "dark"]) {
   await page.click('[data-folder="skills"]');
   await page.click('.file[data-go="deploy-api"]');
   await page.locator(`${V} .inline-title`, { hasText: "deploy-api" }).waitFor();
-  await page.click('.file[data-go="smoke-checklist"]', { modifiers: ["Control"] });
+  await page.click('.file[data-go="smoke-checklist"]', { modifiers: ["ControlOrMeta"] });
   await page.locator(`${V} .inline-title`, { hasText: "smoke-checklist" }).waitFor();
   await page.selectOption("#showas", "Codex CLI");
   await page.click('[data-tab-i="0"]');
@@ -508,7 +508,7 @@ for (const scheme of ["light", "dark"]) {
   const { page, errors } = await open("active", "light", 1024);
   await page.click('[data-screen="note"]');
   await page.locator(`${V} .inline-title`, { hasText: "heavy-work-remote" }).waitFor();
-  await page.click('.file[data-go="language"]', { modifiers: ["Control"] });
+  await page.click('.file[data-go="language"]', { modifiers: ["ControlOrMeta"] });
   await page.locator(`${V} .inline-title`, { hasText: "language" }).waitFor();
   await page.selectOption("#showas", "Gemini CLI");
   await expectText(page, `${V} .as`, ["~/.gemini/GEMINI.md"], "show as: the visible note shows Gemini");
@@ -532,8 +532,8 @@ for (const scheme of ["light", "dark"]) {
   if (await page.locator("#search-results .hits[data-old]").count()) fail("search: Check again left the old results");
   if (!(await page.locator("#search-results .hit").count())) fail("search: Check again lost the results");
   // There is one Vault tab, Ctrl+click or not.
-  await page.click('[data-screen="vault"]', { modifiers: ["Control"] });
-  await page.click('[data-screen="vault"]', { modifiers: ["Control"] });
+  await page.click('[data-screen="vault"]', { modifiers: ["ControlOrMeta"] });
+  await page.click('[data-screen="vault"]', { modifiers: ["ControlOrMeta"] });
   if ((await page.locator(".otab", { hasText: "Vault" }).count()) !== 1) fail("vault: Ctrl+click opened a second Vault tab");
   if (errors.length) fail(`greptile: console ${errors.join(" | ")}`);
   await page.close();
@@ -594,7 +594,7 @@ for (const scheme of ["light", "dark"]) {
 {
   const { page, errors } = await open("active", "light", 1024);
   await page.locator(V).getByText("agents here run Contexere").waitFor();
-  await page.click('[data-screen="savings"]', { modifiers: ["Control"] });
+  await page.click('[data-screen="savings"]', { modifiers: ["ControlOrMeta"] });
   if ((await page.locator(".otab").count()) !== 2) fail("shell: Ctrl+click did not open a second tab");
   await page.locator(V).getByText("kept out of").waitFor();
   await page.click("[data-close-tab='1']");
@@ -618,7 +618,7 @@ for (const scheme of ["light", "dark"]) {
 {
   const { page, errors } = await open("active", "dark", 375);
   await page.locator(V).getByText("agents here run Contexere").waitFor();
-  for (let i = 0; i < 12; i++) await page.click('[data-screen="activity"]', { modifiers: ["Control"] });
+  for (let i = 0; i < 12; i++) await page.click('[data-screen="activity"]', { modifiers: ["ControlOrMeta"] });
   await noOverflow(page, "shell twelve tabs 375");
   const inView = await page.evaluate(() => {
     const t = /** @type {Element} */ (document.querySelector(".otab.on")).getBoundingClientRect();
@@ -657,6 +657,69 @@ for (const width of [1024, 375]) {
     .catch(async () => fail(`version: tag reads "${await tag.textContent()}", want v9.9.9`));
   if ((await tag.isVisible()) !== (width === 1024)) fail(`version: tag visible=${await tag.isVisible()} at ${width} px`);
   await page.close();
+}
+
+// Activity filters, command copy buttons (including clipboard fallback), and
+// dialog Copy output (#desktop-ui).
+{
+  const context = await browser.newContext({ viewport: { width: 1024, height: 800 }, permissions: ["clipboard-read", "clipboard-write"] });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(`${base}?fixture=active`);
+
+  // Agents copy button copies the exact CLI command and confirms with "Copied".
+  await page.locator(`${V} .cmd-box .copy-btn`).first().waitFor();
+  await page.locator(`${V} .cmd-box .copy-btn`).first().click();
+  await expectText(page, `${V} .cmd-box .copy-btn`, ["Copied"], "agents copy feedback");
+  const copiedCmd = await page.evaluate(() => navigator.clipboard.readText());
+  if (copiedCmd !== "contexere init --cursor") fail(`copy cmd: got "${copiedCmd}"`);
+
+  // Activity filter pills switch the visible command list cleanly.
+  await page.click('[data-screen="activity"]');
+  await page.locator(`${V} .events li`).first().waitFor();
+  if ((await page.locator(`${V} .events li`).count()) !== 4) fail("activity filter: All should show 4 items");
+  await page.getByRole("button", { name: "Shortened (3)" }).click();
+  if ((await page.locator(`${V} .events li`).count()) !== 3) fail("activity filter: Shortened should show 3 items");
+  await page.getByRole("button", { name: "Unchanged (1)" }).click();
+  if ((await page.locator(`${V} .events li`).count()) !== 1) fail("activity filter: Unchanged should show 1 item");
+  await page.getByRole("button", { name: "All (4)" }).click();
+  if ((await page.locator(`${V} .events li`).count()) !== 4) fail("activity filter: restoring All should show 4 items");
+
+  // Original output dialog Copy output copies the loaded text.
+  await page.getByRole("button", { name: /Show the original output/ }).first().click();
+  await page.locator("#original[open]").waitFor();
+  await page.waitForFunction(() => !document.getElementById("original-body")?.textContent?.startsWith("Loading"), null, { timeout: 4000 });
+  await page.click("#original-copy");
+  await expectText(page, "#original-copy", ["Copied"], "original copy feedback");
+  const copiedOut = await page.evaluate(() => navigator.clipboard.readText());
+  if (!copiedOut.includes("Compiling crate_1")) fail("original copy: clipboard did not receive output");
+  await page.keyboard.press("Escape");
+
+  // Conflict resolve command wraps without horizontal overflow inside the card.
+  await page.click(".status [data-go]");
+  await page.locator(`${V} .card.flag .cmd-box code`).waitFor();
+  const cmdOverflow = await page.evaluate(() => {
+    const c = /** @type {HTMLElement} */ (document.querySelector("#view .tabview:not([hidden]) .card.flag .cmd-box"));
+    return c.scrollWidth - c.clientWidth;
+  });
+  if (cmdOverflow > 1) fail(`conflict cmd-box overflows horizontally by ${cmdOverflow}px`);
+
+  // Clipboard API unavailable fallback: does not throw and keeps UI responsive.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("blocked")) },
+      configurable: true,
+    });
+  });
+  await page.click(`${V} .card.flag .copy-btn`);
+  await page.waitForTimeout(150);
+  const fbText = await page.locator(`${V} .card.flag .copy-btn`).textContent();
+  if (fbText !== "Copied" && fbText !== "Select text") fail(`copy fallback: unexpected label "${fbText}"`);
+
+  if (errors.length) fail(`new ux checks: console ${errors.join(" | ")}`);
+  await context.close();
 }
 
 await browser.close();
