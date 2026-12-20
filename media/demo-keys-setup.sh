@@ -11,7 +11,8 @@ rm -rf "$demo_root"
 mkdir -m 700 "$demo_root" || return
 mkdir "$demo_root/home" "$demo_root/myapp"
 # Every directory override goes, or the demo's `vault set` would write into a real vault.
-unset CONTEXERE_HOME CONTEXERE_CONFIG_HOME CONTEXERE_DATA_HOME
+# XDG_* too: with no ~/.contexere in the fresh HOME, paths.rs falls back to them.
+unset CONTEXERE_HOME CONTEXERE_CONFIG_HOME CONTEXERE_DATA_HOME XDG_CONFIG_HOME XDG_DATA_HOME
 export HOME="$demo_root/home" CONTEXERE_DB_PATH="$demo_root/home/contexere.db"
 # The recorder has no unlocked keychain; the file backend keeps the identity mode 600.
 export CONTEXERE_VAULT_BACKEND=file
