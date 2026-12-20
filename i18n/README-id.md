@@ -17,6 +17,9 @@
   <source media="(prefers-color-scheme: dark)" srcset="../media/contexere-poster-dark.png" />
   <img src="../media/contexere-poster-light.png" alt="Contexere sebagai satu lapisan yang menenun Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes, Pi dan VS Code. Reduce sudah tersedia; skill, key dan memori sedang menyusul." width="820" />
 </picture>
+<br/><br/>
+<img src="../media/demo-keys.gif" alt="File .env dibaca apa adanya, lalu lewat Contexere dengan setiap key diganti [REDACTED]; satu key dipindah ke vault dan diberikan ke program tanpa ditampilkan; contexere scan menemukan key yang sudah terkirim di sesi sebelumnya" width="820" />
+<p><sub>Output asli, key palsu: <a href="../media/demo-keys.tape">media/demo-keys.tape</a>. Contexere menyembunyikan apa yang dibaca model, tapi tidak menghentikan key yang dikirim lewat jaringan. Perintah vault hadir di 0.10.0.</sub></p>
 </div>
 
 ---
@@ -52,6 +55,8 @@ brew install fajarhide/tap/contexere
 ```
 
 Di Mac Apple silicon, perintah ini sekaligus memasang aplikasi desktop, dan `brew upgrade fajarhide/tap/contexere` menjaga keduanya di versi yang sama. Buka dengan `contexere app`.
+
+<img src="../media/demo-keys-vault.png" alt="Layar Vault di aplikasi desktop: dua key hanya dengan namanya, kapan terakhir dipakai, dan satu pembacaan yang ditahan guard" width="720" />
 
 | Di mana | Perintah |
 |---|---|

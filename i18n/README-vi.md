@@ -17,6 +17,9 @@
   <source media="(prefers-color-scheme: dark)" srcset="../media/contexere-poster-dark.png" />
   <img src="../media/contexere-poster-light.png" alt="Contexere là một lớp dệt Claude Code, Codex, Cursor, Gemini CLI, OpenClaw, Hermes, Pi và VS Code lại với nhau. Reduce đã có, skill, khóa và bộ nhớ đang được phát triển." width="820" />
 </picture>
+<br/><br/>
+<img src="../media/demo-keys.gif" alt="Đọc .env trực tiếp, rồi qua Contexere với mỗi khóa được thay bằng [REDACTED]; một khóa được chuyển vào vault và trao cho chương trình mà không hiển thị; contexere scan tìm thấy khóa mà phiên trước đã gửi" width="820" />
+<p><sub>Đầu ra thật, khóa giả: <a href="../media/demo-keys.tape">media/demo-keys.tape</a>. Contexere ẩn những gì mô hình đọc, nhưng không chặn khóa gửi qua mạng. Các lệnh vault có trong 0.10.0.</sub></p>
 </div>
 
 ---
@@ -51,6 +54,8 @@ brew install fajarhide/tap/contexere
 ```
 
 Trên Mac Apple silicon, lệnh này cài luôn ứng dụng desktop, và `brew upgrade fajarhide/tap/contexere` giữ cả hai cùng phiên bản. Mở bằng `contexere app`.
+
+<img src="../media/demo-keys-vault.png" alt="Màn hình Vault của ứng dụng desktop: hai khóa chỉ hiện tên, lần dùng gần nhất, và một lần đọc mà guard đã chặn" width="720" />
 
 | Ở đâu | Lệnh |
 |---|---|

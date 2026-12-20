@@ -17,6 +17,9 @@
   <source media="(prefers-color-scheme: dark)" srcset="../media/contexere-poster-dark.png" />
   <img src="../media/contexere-poster-light.png" alt="Contexere 作为一层，把 Claude Code、Codex、Cursor、Gemini CLI、OpenClaw、Hermes、Pi 和 VS Code 编织在一起。Reduce 已提供，技能、密钥和记忆正在开发。" width="820" />
 </picture>
+<br/><br/>
+<img src="../media/demo-keys.gif" alt="直接读取 .env,再经由 Contexere 读取,每个密钥都被替换为 [REDACTED];把一个密钥移入 vault,在不显示的情况下交给程序;contexere scan 找到之前会话已发送的密钥" width="820" />
+<p><sub>真实输出,假密钥:<a href="../media/demo-keys.tape">media/demo-keys.tape</a>。Contexere 隐藏模型读到的内容,但不会阻止通过网络发送的密钥。vault 命令将在 0.10.0 提供。</sub></p>
 </div>
 
 ---
@@ -51,6 +54,8 @@ brew install fajarhide/tap/contexere
 ```
 
 在 Apple silicon Mac 上,这条命令也会安装桌面应用,`brew upgrade fajarhide/tap/contexere` 会让两者保持同一版本。用 `contexere app` 打开。
+
+<img src="../media/demo-keys-vault.png" alt="桌面应用的 Vault 页面:两个密钥只显示名称、最近使用时间,以及被守卫拦下的一次读取" width="720" />
 
 | 平台 | 命令 |
 |---|---|

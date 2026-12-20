@@ -17,6 +17,9 @@
   <source media="(prefers-color-scheme: dark)" srcset="../media/contexere-poster-dark.png" />
   <img src="../media/contexere-poster-light.png" alt="Claude Code、Codex、Cursor、Gemini CLI、OpenClaw、Hermes、Pi、VS Code を織り合わせるひとつのレイヤーとしての Contexere。Reduce は提供中、スキル・キー・メモリは開発中。" width="820" />
 </picture>
+<br/><br/>
+<img src="../media/demo-keys.gif" alt=".env をそのまま読んだ結果と、Contexere を通して各キーが [REDACTED] に置き換わった結果。キーを vault に移し、表示せずにプログラムへ渡す。contexere scan が以前のセッションで送られたキーを見つける" width="820" />
+<p><sub>実際の出力、偽のキー: <a href="../media/demo-keys.tape">media/demo-keys.tape</a>。Contexere はモデルが読む内容を隠しますが、ネットワーク経由で送られるキーは止めません。vault コマンドは 0.10.0 で提供されます。</sub></p>
 </div>
 
 ---
@@ -51,6 +54,8 @@ brew install fajarhide/tap/contexere
 ```
 
 Apple silicon の Mac ではデスクトップアプリも一緒にインストールされ、`brew upgrade fajarhide/tap/contexere` で両方が同じバージョンに保たれます。`contexere app` で開きます。
+
+<img src="../media/demo-keys-vault.png" alt="デスクトップアプリの Vault 画面。2 つのキーを名前だけで表示し、最後に使われた日時と、ガードが止めた読み取りを示す" width="720" />
 
 | 場所 | コマンド |
 |---|---|
