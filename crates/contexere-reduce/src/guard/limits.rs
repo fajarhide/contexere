@@ -8,6 +8,12 @@ pub const MAX_PARENTHESES_DEPTH: usize = 32;
 /// not a name: a 32-character hex key passed as an identifier (#1107).
 pub const MIN_SECRET_RUN: usize = 16;
 
+/// Longest element of a list read as labels under `auth` or a grant key (#1307).
+pub const MAX_LABEL_LEN: usize = 39;
+/// A run mixing letters and digits this long makes a label read as a secret:
+/// `hunter2` (#1307).
+pub const MIN_LABEL_SECRET_RUN: usize = 6;
+
 /// A quoted value needs this many words to read as a sentence, not a passphrase (#1209).
 pub const MIN_PROSE_WORDS: usize = 4;
 
