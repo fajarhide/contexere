@@ -283,7 +283,10 @@ mod tests {
             .expect("a refusal");
         let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
         assert_eq!(v["permission"], "deny", "{reply}");
-        assert!(v["agent_message"].as_str().unwrap().contains("refused"), "{reply}");
+        assert!(
+            v["agent_message"].as_str().unwrap().contains("refused"),
+            "{reply}"
+        );
         assert!(v.get("hookSpecificOutput").is_none(), "{reply}");
         assert!(std::fs::read_to_string(&log).unwrap().contains("pre_hook"));
         // A command it would rewrite elsewhere gets no reply: Cursor cannot take one.
