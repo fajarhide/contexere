@@ -7,8 +7,9 @@ syntax error and the plugin has never once loaded (#628). Nothing checked,
 because nothing could: a Rust string is not Python to any tool in this repo.
 `plugin-hermes` in CI compiles this file now.
 
-Two of the hooks here replace what the model sees. The other three are
-observers and are registered for their side effects only.
+Two of the hooks here replace what the model sees, and `pre_tool_call` can
+veto a call. The other three are observers and are registered for their side
+effects only.
 """
 
 import json
@@ -114,6 +115,48 @@ def _command_of(args):
     return ""
 
 
+# Hermes' file tools name the path `path`; the guard reads `file_path` (#1310).
+_WRITE_TOOLS = ("write_file", "patch")
+
+
+def _refusal(tool_name, args):
+    """`{"action": "block", "message"}` when the guard refuses this call, else None.
+
+    The pre-hook used to run with no input and its reply was dropped, so nothing
+    was ever refused on Hermes (#1310). Fail open on every other path, like a hook.
+    """
+    if not isinstance(args, dict):
+        return None
+    tool_input = {}
+    if tool_name == "terminal" and isinstance(args.get("command"), str):
+        tool_input["command"] = args["command"]
+    elif tool_name in _WRITE_TOOLS and isinstance(args.get("path"), str):
+        tool_input["file_path"] = args["path"]
+    if not tool_input:
+        return None
+
+    payload = json.dumps(
+        {
+            "hook_event_name": "PreToolUse",
+            "agent_id": "hermes",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+            "cwd": os.getcwd(),
+        }
+    )
+    res = _run_omni("--pre-hook", stdin=payload)
+    if not res or not res.stdout:
+        return None
+    try:
+        out = json.loads(res.stdout)["hookSpecificOutput"]
+    except Exception:
+        return None
+    reason = out.get("permissionDecisionReason")
+    if out.get("permissionDecision") == "deny" and isinstance(reason, str) and reason:
+        return {"action": "block", "message": reason}
+    return None
+
+
 def register(ctx):
     def compact():
         """Hermes is one of the few hosts that can act on context pressure."""
@@ -158,8 +201,8 @@ def register(ctx):
         )
 
     def on_pre_tool_call(**kw):
-        _run_omni("--pre-hook")
-        return None
+        """The credential guard: Hermes vetoes a call on `{"action": "block"}`."""
+        return _refusal(kw.get("tool_name", ""), kw.get("args"))
 
     def on_session_start(**kw):
         _run_omni("--session-start")

@@ -129,6 +129,60 @@ def test_asks_nothing_without_a_pressure_warning():
     assert compactions(None) == []
 
 
+
+def guarded(tool_name, args, decision="deny"):
+    """Run a call through `pre_tool_call` with a stubbed guard; return (result, payload sent)."""
+    module = load()
+    sent = []
+
+    class Done:
+        returncode = 0
+        stdout = json.dumps(
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": decision,
+                    "permissionDecisionReason": "Contexere refused: reads the vault",
+                }
+            }
+        ).encode()
+
+    def run(*args, stdin=None):
+        sent.append(json.loads(stdin))
+        return Done()
+
+    module._run_omni = run
+    return registered_hooks(module)["pre_tool_call"](tool_name=tool_name, args=args, task_id="t"), sent
+
+
+def test_a_refused_command_is_blocked_with_the_reason():
+    result, sent = guarded("terminal", {"command": "cat ~/.contexere/vault/identity"})
+    assert result == {"action": "block", "message": "Contexere refused: reads the vault"}
+    assert sent[0]["tool_input"] == {"command": "cat ~/.contexere/vault/identity"}
+    assert sent[0]["hook_event_name"] == "PreToolUse"
+
+
+def test_a_file_write_sends_its_path_as_file_path():
+    result, sent = guarded("write_file", {"path": "/tmp/x", "content": "y"})
+    assert result["action"] == "block"
+    assert sent[0]["tool_input"] == {"file_path": "/tmp/x"}
+
+
+def test_an_allowed_call_is_left_alone():
+    result, _ = guarded("terminal", {"command": "git status"}, decision="allow")
+    assert result is None
+
+
+def test_a_tool_the_guard_does_not_cover_is_not_sent():
+    result, sent = guarded("web_search", {"query": "x"})
+    assert result is None and sent == []
+
+
+def test_an_unreachable_guard_does_not_block():
+    module = load()
+    module._CONTEXERE_BIN = "/nonexistent/contexere"
+    assert registered_hooks(module)["pre_tool_call"](tool_name="terminal", args={"command": "ls"}) is None
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):
