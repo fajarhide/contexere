@@ -17,6 +17,83 @@ export function el(tag, attrs, ...children) {
 }
 
 /**
+ * Copies text to the clipboard, falling back for restricted webviews.
+ * @param {string} text
+ * @returns {Promise<boolean>}
+ */
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      // An open modal makes the rest of the page inert, so the textarea must live inside it.
+      (document.querySelector("dialog[open]") ?? document.body).append(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * A button that copies `text` and briefly confirms it.
+ * @param {string} text
+ * @param {string} [label]
+ * @param {string} [cls]
+ */
+export function copyButton(text, label = "Copy", cls = "copy-btn") {
+  const b = el("button", { type: "button", class: cls, "aria-label": `${label}: ${text}` }, label);
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
+  b.addEventListener("click", async () => {
+    const ok = await copyText(text);
+    b.textContent = ok ? "Copied" : "Select text";
+    b.classList.toggle("copied", ok);
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      b.textContent = label;
+      b.classList.remove("copied");
+    }, 1800);
+  });
+  return b;
+}
+
+/**
+ * A copyable CLI command or MCP call box.
+ * @param {string} command
+ * @param {string} [label]
+ */
+export function cmdBox(command, label = "Copy") {
+  return el("div", { class: "cmd-box" }, el("code", null, command), copyButton(command, label));
+}
+
+/**
+ * Unique `contexere ...` commands mentioned in backticks inside CLI prose.
+ * @param {string[]} lines
+ * @returns {string[]}
+ */
+export function extractCommands(lines) {
+  /** @type {string[]} */
+  const out = [];
+  for (const line of lines) {
+    for (const m of line.matchAll(/`(contexere\s+[^`]+)`/g)) {
+      const cmd = m[1].trim();
+      if (!out.includes(cmd)) out.push(cmd);
+    }
+  }
+  return out;
+}
+
+/**
  * A sentence from the CLI with its `backticked` parts set as code.
  * @param {string} text
  */
@@ -52,6 +129,45 @@ export function keptBar(/** @type {number} */ share, /** @type {string} */ label
   return el("div", { class: "kept", role: "img", "aria-label": label }, fill);
 }
 
+/** Compact two-swatch legend explaining the kept bar motif. */
+export function keptLegend() {
+  return el("div", { class: "kept-legend", "aria-hidden": "true" },
+    el("span", null, el("i", { class: "sw-sent" }), "Sent to agent"),
+    el("span", null, el("i", { class: "sw-saved" }), "Saved"),
+  );
+}
+
+/**
+ * Semantic status pill with dot and visible label (never color alone).
+ * @param {"ok" | "warn" | "neutral"} kind
+ * @param {string} text
+ */
+export function statusPill(kind, text) {
+  return el("span", { class: `status-pill ${kind}` }, el("span", { class: "pill-dot", "aria-hidden": "true" }), text);
+}
+
+/**
+ * Consistent screen header with condensed display title.
+ * @param {string} title
+ * @param {Node | null} [right]
+ */
+export function pageHead(title, right = null) {
+  return el("div", { class: "page-head" }, el("h2", { class: "page-title" }, title), right);
+}
+
+/**
+ * One real metric cell inside a hero summary card.
+ * @param {string} value
+ * @param {string} label
+ * @param {"" | "accent" | "warn"} [tone]
+ */
+export function metric(value, label, tone = "") {
+  return el("div", null,
+    el("span", { class: tone ? `metric-val ${tone}` : "metric-val" }, value),
+    el("span", { class: "metric-label" }, label),
+  );
+}
+
 /** @param {HTMLElement} panel @param {string} what */
 export function showLoading(panel, what) {
   panel.replaceChildren(
@@ -62,24 +178,33 @@ export function showLoading(panel, what) {
 /** @param {HTMLElement} panel @param {unknown} err */
 export function showError(panel, err) {
   const e = err instanceof DataError ? err : new DataError("failed", String(err));
-  /** @type {[string, Node]} */
-  const [title, body] =
-    e.kind === "missing"
-      ? [
-          "This app can't find Contexere on this computer",
-          prose(
-            "Install it with `brew install fajarhide/tap/contexere`, or `curl -fsSL omni.weekndlabs.com/install | bash`, then check again.",
-          ),
-        ]
-      : e.kind === "outdated"
-        ? [
-            "This app needs Contexere 0.9.0 or newer",
-            prose(`Found ${e.message}. Run \`contexere update\`, then check again.`),
-          ]
-        : e.kind === "unsupported"
-          ? [`${e.message} needs a newer Contexere`, prose("This Contexere does not have it yet. Run `contexere update`, then check again.")]
-          : ["Contexere answered with an error", prose(e.message)];
+  /** @type {string} */
+  let title;
+  /** @type {Node} */
+  let body;
+  /** @type {string | null} */
+  let cmd = null;
+  if (e.kind === "missing") {
+    title = "This app can't find Contexere on this computer";
+    body = prose("Install it with Homebrew, then click Refresh.");
+    cmd = "brew install fajarhide/tap/contexere";
+  } else if (e.kind === "outdated") {
+    title = "This app needs Contexere 0.9.0 or newer";
+    body = prose(`Found ${e.message}. Update Contexere, then click Refresh.`);
+    cmd = "contexere update";
+  } else if (e.kind === "unsupported") {
+    title = `${e.message} needs a newer Contexere`;
+    body = prose("This Contexere does not have it yet. Update Contexere, then click Refresh.");
+    cmd = "contexere update";
+  } else {
+    title = "Contexere answered with an error";
+    body = prose(e.message);
+  }
   panel.replaceChildren(
-    el("div", { class: "state failed", role: "alert" }, el("h3", null, title), el("p", null, body)),
+    el("div", { class: "state failed", role: "alert" },
+      el("h3", null, title),
+      el("p", null, body),
+      cmd && cmdBox(cmd),
+    ),
   );
 }

@@ -280,6 +280,7 @@ async function openSwitcher() {
   swAll = [];
   drawSwitcher();
   sw.showModal();
+  swInput.focus();
   swAll = await switcherSource().catch(() => []);
   drawSwitcher();
 }
@@ -297,6 +298,7 @@ swInput.addEventListener("keydown", (ev) => {
 });
 // A click on the backdrop closes it, as Escape does.
 sw.addEventListener("click", (ev) => { if (ev.target === sw) sw.close(); });
+sw.querySelector("[data-switcher-close]")?.addEventListener("click", () => sw.close());
 $("search").addEventListener("input", (ev) => {
   if (searchRender) searchRender($("search-results"), /** @type {HTMLInputElement} */ (ev.target).value.trim());
 });
@@ -395,7 +397,7 @@ $("ribbon").addEventListener("keydown", (ev) => {
   const keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
   const step = /** @type {Record<string, number>} */ (keys)[ev.key];
   if (!step) return;
-  const buttons = /** @type {HTMLElement[]} */ ([...$("ribbon").querySelectorAll("button:not([hidden])")]);
+  const buttons = /** @type {HTMLElement[]} */ ([...$("ribbon").querySelectorAll("button")]).filter((b) => b.getClientRects().length); // CSS hides Find on a phone
   const i = buttons.indexOf(/** @type {HTMLElement} */ (document.activeElement));
   if (i < 0) return;
   ev.preventDefault();

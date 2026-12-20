@@ -2,7 +2,7 @@
 // Workspace: the notes every agent gets, as a file tree and a reading view. Read only;
 // changes happen in an editor or a terminal.
 import { workspaceList, workspaceShow, syncStatus, openNote, DataError } from "../data.js";
-import { el, prose, showLoading } from "../ui.js";
+import { el, prose, showLoading, cmdBox, statusPill } from "../ui.js";
 import { parseMarkdown } from "../markdown.js";
 import { go, refocus, onReload, refreshStatus } from "../shell.js";
 import { keyButton } from "./vault.js";
@@ -150,8 +150,12 @@ function drawTree(pane, l, current) {
     el("div", { class: "pane-head" }, el("h2", null, "Workspace"), collapse),
     el("ul", { class: "tree" }, ...l.sections.map((s) => {
       const open = folders.has(s.id);
+      const hasConflict = s.notes.some((n) => n.conflict);
       const folder = el("button", { type: "button", class: "folder", "data-folder": s.id, "aria-expanded": String(open) },
-        el("span", { class: "chev", "aria-hidden": "true" }, open ? "▾" : "▸"), s.id);
+        el("span", { class: "chev", "aria-hidden": "true" }, open ? "▾" : "▸"),
+        el("span", { class: "folder-name" }, s.id),
+        hasConflict && el("span", { class: "folder-warn", title: "Has a note with a conflict", "aria-label": "has conflict" }),
+        el("span", { class: "folder-count" }, String(s.notes.length)));
       folder.addEventListener("click", () => {
         if (folders.has(s.id)) folders.delete(s.id); else folders.add(s.id);
         drawTree(pane, l, current);
@@ -226,8 +230,9 @@ function draw(view, n) {
         el("div", null, el("p", { class: "muted who" }, n.conflict.theirs.machine), el("pre", null, n.conflict.theirs.text)),
       ),
       el("p", { class: "fix" }, prose("Keep one with the command below, or edit the file and run `contexere sync`.")),
-      el("pre", { class: "call" }, n.conflict.resolve),
+      cmdBox(n.conflict.resolve),
     ),
+    el("span", { class: "note-eyebrow" }, label),
     el("h2", { class: "inline-title", "data-title": "", tabindex: "-1" }, n.name),
     props,
     ...(out
@@ -378,14 +383,14 @@ export function renderRightPane(pane, e, which) {
     const used = reads.filter((r) => r.used).length;
     pane.replaceChildren(
       el("p", { class: "pane-msg muted" }, "An agent asks for this note with this call and gets the Source text."),
-      el("pre", { class: "call" }, `contexere_workspace_get {"name": "${n.name}"}`),
+      cmdBox(`contexere_workspace_get {"name": "${n.name}"}`),
       ...(reads.length
         ? [
           el("ul", { class: "side-reads" }, ...reads.map((r) => el("li", null,
             el("span", { class: "when" }, new Date(r.at * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })),
             el("span", null, el("strong", null, r.agent.name), el("span", { class: "muted" }, ` on ${r.machine}`)),
             el("code", { class: "whole" }, r.via),
-            el("span", { class: r.used ? "used yes" : "used no" }, r.used ? "used in the next step" : "not used")))),
+            statusPill(r.used ? "ok" : "neutral", r.used ? "used in the next step" : "not used")))),
           el("p", { class: "pane-msg muted" }, `${used} of ${reads.length} reads led to an action in the last 7 days.`),
         ]
         : [el("p", { class: "pane-msg muted" }, "No agent has read this note in the last 7 days.")]),
