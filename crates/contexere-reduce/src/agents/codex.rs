@@ -124,8 +124,7 @@ impl AgentIntegration for CodexIntegration {
         crate::agent_report!("\n  {}", "Codex CLI:".cyan());
 
         if config_path.exists()
-            && fs::read_to_string(&config_path)
-                .is_ok_and(|c| registers_server(&c))
+            && fs::read_to_string(&config_path).is_ok_and(|c| registers_server(&c))
         {
             crate::agent_report!(
                 "   {:<15} {} {}",
@@ -718,7 +717,8 @@ name = \"Other\"
         let ours = format!("{adopted}{}", server_block("/usr/local/bin/contexere"));
         assert!(registers_server(&ours));
 
-        let legacy = "[mcp_servers.omni]\ncommand = \"/opt/homebrew/bin/omni\"\nargs = [\"--mcp\"]\n";
+        let legacy =
+            "[mcp_servers.omni]\ncommand = \"/opt/homebrew/bin/omni\"\nargs = [\"--mcp\"]\n";
         assert!(registers_server(legacy));
     }
 
