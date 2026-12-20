@@ -58,10 +58,10 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {});
-const page = await browser.newPage({ colorScheme: "dark", viewport: { width: 1280, height: 760 }, deviceScaleFactor: 2 });
+const page = await browser.newPage({ colorScheme: "dark", viewport: { width: 1280, height: 1200 }, deviceScaleFactor: 2 });
 await page.goto(`http://127.0.0.1:${server.address().port}/src/index.html?fixture=active`);
 await page.click(`[data-screen="vault"]`);
-await page.mouse.move(1270, 750); // off the rail, so no tooltip
+await page.mouse.move(1270, 1190); // off the rail, so no tooltip
 await page.waitForTimeout(800);
 // The Vault pane only: the sidebar and status bar read workspace and sync commands
 // this binary does not have yet, so they would show the hand-written fixtures.
