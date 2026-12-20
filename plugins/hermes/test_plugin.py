@@ -183,6 +183,28 @@ def test_an_unreachable_guard_does_not_block():
     module._CONTEXERE_BIN = "/nonexistent/contexere"
     assert registered_hooks(module)["pre_tool_call"](tool_name="terminal", args={"command": "ls"}) is None
 
+
+def test_malformed_calls_and_replies_never_block():
+    pre = registered_hooks(load())["pre_tool_call"]
+    # Malformed calls: never sent, never blocked.
+    for args in (None, "cat x", [], {"command": 42}, {"path": None}):
+        assert pre(tool_name="terminal", args=args) is None
+        assert pre(tool_name="write_file", args=args) is None
+    assert pre() is None
+    # Malformed guard replies: fail open.
+    for stdout in (b"", b"not json", b"[]", b"{}", b'{"hookSpecificOutput": "x"}',
+                   json.dumps({"hookSpecificOutput": {"permissionDecision": "deny"}}).encode(),
+                   json.dumps({"hookSpecificOutput": {"permissionDecision": "deny",
+                                                      "permissionDecisionReason": ""}}).encode()):
+        module = load()
+
+        class Done:
+            returncode = 0
+
+        Done.stdout = stdout
+        module._run_omni = lambda *a, stdin=None: Done()
+        assert registered_hooks(module)["pre_tool_call"](tool_name="terminal", args={"command": "ls"}) is None, stdout
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

@@ -151,6 +151,8 @@ def _refusal(tool_name, args):
         out = json.loads(res.stdout)["hookSpecificOutput"]
     except Exception:
         return None
+    if not isinstance(out, dict):
+        return None
     reason = out.get("permissionDecisionReason")
     if out.get("permissionDecision") == "deny" and isinstance(reason, str) and reason:
         return {"action": "block", "message": reason}
