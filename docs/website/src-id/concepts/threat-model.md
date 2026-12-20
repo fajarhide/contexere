@@ -30,7 +30,8 @@ Jaminan ini berlaku di host yang menuruti penolakan pre-hook (lihat
   Kunci hanya sampai ke program lewat entri MCP yang ditulis `contexere vault adopt`, yang
   dijalankan oleh host, sehingga nilainya tidak pernah masuk ke konteks agent.
 - **Di Claude Code, Write, Edit dan MultiEdit ke folder vault ditolak**, baik lewat path yang
-  disebut agent maupun lewat path asli di balik sebuah link.
+  disebut agent maupun lewat path asli di balik sebuah link. Di Hermes hal yang sama berlaku
+  untuk `write_file` dan `patch`.
 - **Tool MCP `contexere_run` menerapkan penolakan yang sama di semua host**, dan keluarannya
   melewati redaksi.
 - **Kunci tersimpan terenkripsi.** Satu berkas [age](https://age-encryption.org) per kunci.
@@ -71,12 +72,12 @@ Semua ini nyata hari ini. Kalau ada issue yang melacaknya, nomornya disebut.
   di dalam berkas skrip, tes yang membaca `.env`, atau langkah build yang mencetak config-nya:
   guard menilai baris perintah yang ditunjukkan kepadanya, jadi pembaca satu tingkat di
   bawahnya lolos. Redaksi keluaran menjadi satu-satunya lapisan yang tersisa.
-- **Sebagian host tidak menerima penolakan.** Plugin Hermes menjalankan pre-hook lalu membuang
-  jawabannya, dan Cursor dikirimi penolakan dalam format yang mungkin tidak ia baca (#1310).
-  Host yang hanya memakai server MCP (Cline, Roo, OpenCode, VS Code, Zed, Copilot,
-  Antigravity) sama sekali tidak punya pre-hook, jadi tool shell milik host itu tidak dijaga
-  dan hanya `contexere_run` yang menolak.
-- **Tool tulis dan edit di luar Claude Code tidak ditolak.** Codex `apply_patch` dan Gemini
+- **Sebagian host tidak menerima penolakan.** Host yang hanya memakai server MCP (Cline, Roo,
+  OpenCode, VS Code, Zed, Copilot, Antigravity) sama sekali tidak punya pre-hook, jadi tool
+  shell milik host itu tidak dijaga dan hanya `contexere_run` yang menolak. Hook shell Cursor
+  menerima penolakan dalam format yang didokumentasikan Cursor, tetapi tool berkasnya tidak
+  di-hook.
+- **Tool tulis dan edit di luar Claude Code dan Hermes tidak ditolak.** Codex `apply_patch` dan Gemini
   `write_file` bisa menulis ke folder vault.
 - **Read, Grep dan WebFetch tidak ditolak.** Di Claude Code keluarannya melewati redaksi
   berbasis bentuk, jadi berkas kredensial yang dibaca dengan tool Read sampai ke agent apa

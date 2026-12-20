@@ -5,7 +5,11 @@ use std::io::Read;
 
 #[derive(Deserialize)]
 struct PreHookInput {
+    // Cursor's `beforeShellExecution` sends a flat `command` and no `tool_input` (#1310).
+    #[serde(default)]
     tool_input: ToolInput,
+    #[serde(default)]
+    command: Option<String>,
     /// Present on Gemini CLI (`BeforeTool`), which decides the reply shape.
     #[serde(default)]
     hook_event_name: Option<String>,
@@ -24,7 +28,7 @@ struct PreHookInput {
     cwd: Option<String>,
 }
 
-#[derive(Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, Default)]
 struct ToolInput {
     command: Option<String>,
     /// Write, Edit and MultiEdit: checked against the vault, never rewritten.
@@ -94,7 +98,12 @@ fn process_payload(input_str: &str) -> Option<String> {
 
 fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<String> {
     let parsed: PreHookInput = serde_json::from_str(input_str).ok()?;
-    let cmd = parsed.tool_input.command.as_deref();
+    let cursor = parsed.hook_event_name.as_deref() == Some("beforeShellExecution");
+    let cmd = parsed
+        .tool_input
+        .command
+        .as_deref()
+        .or(parsed.command.as_deref());
     let into_vault = parsed.tool_input.file_path.as_deref().filter(|path| {
         crate::guard::secret_source::with_cwd(parsed.cwd.as_deref(), || {
             crate::guard::secret_source::in_vault(path)
@@ -142,6 +151,14 @@ fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<St
         if parsed.hook_event_name.as_deref() == Some("BeforeTool") {
             return serde_json::to_string(&json!({ "decision": "deny", "reason": reason })).ok();
         }
+        if cursor {
+            return serde_json::to_string(&json!({
+                "permission": "deny",
+                "user_message": "Contexere refused a command that would expose a credential.",
+                "agent_message": reason,
+            }))
+            .ok();
+        }
         return serde_json::to_string(&json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
@@ -172,8 +189,10 @@ fn process_payload_at(input_str: &str, audit_log: &std::path::Path) -> Option<St
     // `allow` to run at all, and `allow` skips the user's prompt (GHSA-ggrc-wvrv-7qwq).
     // Without one, an allow rule on the original stops matching. Its post-hook distills
     // the same output, so only hosts where the rewrite is the way in keep it.
-    let rewrite =
-        host.is_some() || !matches!(parsed.hook_event_name.as_deref(), None | Some("PreToolUse"));
+    // Cursor gets no rewrite either: its reply has no field for a changed command.
+    let rewrite = !cursor
+        && (host.is_some()
+            || !matches!(parsed.hook_event_name.as_deref(), None | Some("PreToolUse")));
     if rewrite
         && let Some(rewritten) = crate::cli::rewrite::rewrite_logic(cmd_str, host, scope.as_deref())
     {
@@ -249,6 +268,36 @@ mod tests {
     fn tells_codex_apart_from_claude_by_the_payload_alone() {
         assert_eq!(host_from_payload(None, true), Some("codex_cli"));
         assert_eq!(host_from_payload(None, false), None);
+    }
+
+    /// Cursor's `beforeShellExecution` is flat and reads `permission` (#1310).
+    #[test]
+    fn answers_cursor_in_its_own_shape() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let log = dir.path().join("audit.jsonl");
+        let cursor = |command: &str| {
+            json!({"hook_event_name": "beforeShellExecution", "command": command, "cwd": "/tmp"})
+                .to_string()
+        };
+        let reply = process_payload_at(&cursor("cat ~/.contexere/vault/identity"), &log)
+            .expect("a refusal");
+        let v: serde_json::Value = serde_json::from_str(&reply).expect("json");
+        assert_eq!(v["permission"], "deny", "{reply}");
+        assert!(
+            v["agent_message"]
+                .as_str()
+                .expect("a message")
+                .contains("refused"),
+            "{reply}"
+        );
+        assert!(v.get("hookSpecificOutput").is_none(), "{reply}");
+        assert!(
+            std::fs::read_to_string(&log)
+                .expect("an audit log")
+                .contains("pre_hook")
+        );
+        // A command it would rewrite elsewhere gets no reply: Cursor cannot take one.
+        assert_eq!(process_payload_at(&cursor("git status"), &log), None);
     }
 
     #[test]

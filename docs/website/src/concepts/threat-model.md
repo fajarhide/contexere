@@ -29,7 +29,8 @@ for the hosts where it is not), with `CONTEXERE_PASSTHROUGH` unset.
   program only through an MCP entry that `contexere vault adopt` wrote, which the host
   starts, so the value never enters the agent's context.
 - **On Claude Code, Write, Edit and MultiEdit into the vault dir are refused**, by the
-  path the agent names and by the real path behind a link.
+  path the agent names and by the real path behind a link. On Hermes the same holds for
+  `write_file` and `patch`.
 - **The `contexere_run` MCP tool applies the same refusals on every host**, and its
   output goes through the redactor.
 - **Keys rest encrypted.** One [age](https://age-encryption.org) file per key. The
@@ -69,11 +70,11 @@ Each of these is real today. Where an issue tracks it, the number is given.
   in a script file, a test that reads `.env`, or a build step that prints its config: the
   guard judges the command line it is shown, so a reader one level down passes. Redaction
   of the output is then the only layer left.
-- **Some hosts get no refusal.** The Hermes plugin runs the pre-hook and drops its answer,
-  and Cursor is sent a refusal in a format it may not read (#1310). Hosts that only use
-  the MCP server (Cline, Roo, OpenCode, VS Code, Zed, Copilot, Antigravity) have no
-  pre-hook at all, so their own shell tool is unguarded and only `contexere_run` refuses.
-- **Write and edit tools outside Claude Code are not refused.** Codex `apply_patch` and
+- **Some hosts get no refusal.** Hosts that only use the MCP server (Cline, Roo,
+  OpenCode, VS Code, Zed, Copilot, Antigravity) have no pre-hook at all, so their own shell
+  tool is unguarded and only `contexere_run` refuses. Cursor's shell hook gets a refusal in
+  the shape Cursor documents, but its file tools are not hooked.
+- **Write and edit tools outside Claude Code and Hermes are not refused.** Codex `apply_patch` and
   Gemini `write_file` can write into the vault dir.
 - **Read, Grep and WebFetch are not refused.** On Claude Code their output skips the
   shape-based redactor, so a credential file read with the Read tool reaches the agent as
