@@ -284,6 +284,14 @@ fn registers_server(config: &str) -> bool {
 }
 
 fn declares_transport(config: &str) -> bool {
+    // Parsed first, so a header with a trailing comment or odd spacing still counts and
+    // install does not append a second table Codex refuses (#1298 review).
+    if let Ok(doc) = config.parse::<toml::Table>() {
+        return doc
+            .get("mcp_servers")
+            .and_then(|s| s.get("contexere"))
+            .is_some_and(|t| t.get("command").is_some());
+    }
     let mut in_parent = false;
     for line in config.lines() {
         let t = line.trim();
@@ -730,6 +738,9 @@ name = \"Other\"
 
         let complete = "[mcp_servers.contexere]\ntype = \"stdio\"\ncommand = \"/usr/local/bin/contexere\"\nargs = [\"--mcp\"]\n";
         assert!(declares_transport(complete));
+
+        let commented = "[mcp_servers.contexere] # local server\ncommand = \"/usr/local/bin/contexere\"\nargs = [\"--mcp\"]\n";
+        assert!(declares_transport(commented));
 
         // Another server's `command` is not ours.
         let other = "[mcp_servers.other]\ncommand = \"/bin/other\"\n\n[mcp_servers.contexere.tools.x]\na = 1\n";
