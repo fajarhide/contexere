@@ -818,7 +818,10 @@ fn quoted_list(text: &str) -> Option<(usize, Vec<&str>)> {
     let mut at = skip(text.strip_prefix('[').map(|_| 1)?);
     let mut items = Vec::new();
     loop {
-        let quote = text[at..].chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let quote = text[at..]
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '"' | '\''))?;
         let end = at + 1 + text[at + 1..].find(quote)?;
         let item = &text[at + 1..end];
         if item.contains('\\') {
@@ -1373,7 +1376,11 @@ fn redact_after_operator(line: &str) -> Option<(String, u32)> {
             // a backslash could carry it on, or another assignment follows that this pass
             // would not judge (#1261, review of #1264); then it is hidden to the end.
             let cut = if let Some(end) = list_end {
-                if rest[end..].contains('=') { rest.len() } else { end }
+                if rest[end..].contains('=') {
+                    rest.len()
+                } else {
+                    end
+                }
             } else if value.starts_with(['"', '\'']) {
                 quoted_end(rest).unwrap_or(rest.len())
             } else if value.contains(['"', '\'', '`', '\\']) || rest[value.len()..].contains('=') {
@@ -2384,11 +2391,17 @@ mod tests {
         // Not a label: a run mixing letters and digits, or a character labels never hold.
         for (line, kept) in [
             ("row-f | auth=['hunter2'] | waf=[True]", " | waf=[True]"),
-            ("row-g | auth=['none', 'Xy9kQ2pLm7'] | waf=[True]", " | waf=[True]"),
+            (
+                "row-g | auth=['none', 'Xy9kQ2pLm7'] | waf=[True]",
+                " | waf=[True]",
+            ),
             ("row-h | auth=['a b'] | waf=[True]", " | waf=[True]"),
         ] {
             let out = redact_sensitive_assignments(line).expect("a credential");
-            assert!(out.contains(&format!("auth=[REDACTED]{kept}")), "{line} came back as {out}");
+            assert!(
+                out.contains(&format!("auth=[REDACTED]{kept}")),
+                "{line} came back as {out}"
+            );
         }
         // Another assignment after the list is not judged by this pass, so it goes too.
         let out = redact_sensitive_assignments("x | auth=['hunter2'] app_token=abc123")
