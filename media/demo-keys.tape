@@ -10,6 +10,8 @@
 #      `contexere exec` streams the command as is (#1000).
 #   2. the key moves into the vault; a program gets it, the screen never shows it.
 #   3. `contexere scan` finds the key an earlier session already sent.
+#
+# Typed into fish (setup writes its config) so each `# comment` gets its own colour.
 
 Output media/demo-keys.gif
 
@@ -22,7 +24,10 @@ Set Theme "Dracula"
 Set TypingSpeed 35ms
 
 Hide
-Type "source media/demo-keys-setup.sh && clear"
+Type "source media/demo-keys-setup.sh && exec fish"
+Enter
+Sleep 500ms
+Type "clear"
 Enter
 Show
 Sleep 400ms

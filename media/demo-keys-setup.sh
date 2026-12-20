@@ -37,3 +37,18 @@ printf '{"type":"user","sessionId":"a1","timestamp":"2026-12-12T09:14:00Z","mess
 unset openai_key
 
 export PS1='\[\e[1;36m\]~/myapp\[\e[0m\] $ '
+
+# The tape types into fish, because bash cannot colour a typed `# comment`. Everything
+# else keeps the terminal's plain colour so only the comments stand out.
+mkdir -p "$HOME/.config/fish"
+cat > "$HOME/.config/fish/config.fish" <<'FISH'
+set -g fish_greeting
+set -g fish_autosuggestion_enabled 0
+for c in normal command keyword param option operator redirection end quote escape valid_path error autosuggestion
+    set -g fish_color_$c normal
+end
+set -g fish_color_comment 6272a4 --italics
+function fish_prompt
+    set_color -o cyan; printf '~/myapp'; set_color normal; printf ' $ '
+end
+FISH
