@@ -37,12 +37,13 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    # The token reaches only the two steps below that need it, never npm ci
+    # or the build, which run third-party install scripts.
     steps:
       - name: Check the token is set
         id: gate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
             echo "CLOUDFLARE_API_TOKEN is not set, so the manual will not"
@@ -72,13 +73,29 @@ jobs:
 
       - name: Deploy
         if: steps.gate.outputs.skip != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx -y wrangler@4 deploy
 
-      # A deploy that reports success but serves nothing is the failure this
-      # job exists to catch, so read the page back.
-      - name: Check the manual answers
+      # A deploy that reports success while the site still serves the old
+      # manual is the failure this job exists to catch: a new page answers 404
+      # there. So every page this build rendered must answer 200 on the site.
+      - name: Check every built page is served
         if: steps.gate.outputs.skip != 'true'
         run: |
-          code="$(curl -sS -o /dev/null -w '%{http_code}' https://omni.weekndlabs.com/docs/)"
-          echo "/docs/ answered ${code}"
-          [ "${code}" = "200" ]
+          missing=0
+          total=0
+          while IFS= read -r f; do
+            path="${f#dist}"
+            path="${path%index.html}"
+            path="${path%.html}"
+            total=$((total + 1))
+            code="$(curl -sSL -o /dev/null -w '%{http_code}' "https://omni.weekndlabs.com${path}")"
+            if [ "${code}" != "200" ]; then
+              echo "${path} answered ${code}"
+              missing=$((missing + 1))
+            fi
+          done < <(find dist/docs -name '*.html' -not -name '404.html' | sort)
+          echo "${total} pages checked, ${missing} not served"
+          [ "${total}" -gt 0 ] && [ "${missing}" -eq 0 ]
