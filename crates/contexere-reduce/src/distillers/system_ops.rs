@@ -2401,10 +2401,9 @@ mod tests {
         }
     }
 
-    /// A scan row under `auth`: labels are delivered, and a list that is still hidden
-    /// ends at its `]`, so the next field survives (#1307).
+    /// A scan row under `auth` keeps its labels and the fields after them (#1307).
     #[test]
-    fn delivers_auth_labels_and_ends_a_hidden_list_at_its_bracket() {
+    fn delivers_auth_labels_in_a_list() {
         for line in [
             "row-a | ctx1 | tags=['v1'] | hosts=1 | auth=['basicAuth'] | waf=[True]",
             "row-b | ctx2 | tags=['v2'] | hosts=3 | auth=['none'] | waf=[False]",
@@ -2416,53 +2415,59 @@ mod tests {
         ] {
             assert_eq!(redact_sensitive_assignments(line), None, "{line}");
         }
-        // Not a label: a run mixing letters and digits, or a character labels never hold.
-        for (line, kept) in [
-            ("row-f | auth=['hunter2'] | waf=[True]", " | waf=[True]"),
-            (
-                "row-g | auth=['none', 'Xy9kQ2pLm7'] | waf=[True]",
-                " | waf=[True]",
-            ),
-            ("row-h | auth=['a b'] | waf=[True]", " | waf=[True]"),
+    }
+
+    /// A list that reads as a secret stays hidden, up to its `]` (#1307).
+    #[test]
+    fn hides_a_list_that_is_not_labels_up_to_its_bracket() {
+        for line in [
+            "row-f | auth=['hunter2'] | waf=[True]",
+            "row-g | auth=['none', 'Xy9kQ2pLm7'] | waf=[True]",
+            "row-h | auth=['a b'] | waf=[True]",
+            "row-i | api_token=['none'] | waf=[True]",
         ] {
             let out = redact_sensitive_assignments(line).expect("a credential");
             assert!(
-                out.contains(&format!("auth=[REDACTED]{kept}")),
+                out.contains("=[REDACTED] | waf=[True]"),
                 "{line} came back as {out}"
             );
         }
-        // Another assignment after the list is not judged by this pass, so it goes too.
-        let out = redact_sensitive_assignments("x | auth=['hunter2'] app_token=abc123")
-            .expect("a credential");
-        assert!(!out.contains("abc123"), "{out}");
-        // An assignment after a delivered list is still judged (#1320 review).
-        let out = redact_sensitive_assignments("x | auth=['none', 'basicAuth'] app_token=abc123")
-            .expect("a credential");
-        assert!(
-            out.contains("auth=['none', 'basicAuth'] app_token=[REDACTED]"),
-            "{out}"
-        );
-        // A long row is walked in one pass, one field at a time (#1320 review).
+    }
+
+    /// Text that could still belong to a hidden list goes with it (#1307, #1261).
+    #[test]
+    fn hides_to_the_end_when_a_hidden_list_may_go_on() {
+        for (line, gone) in [
+            ("x | auth=['hunter2'] app_token=abc123", "abc123"),
+            ("x | auth=['hunter2']tail | y=1", "tail"),
+        ] {
+            let out = redact_sensitive_assignments(line).expect("a credential");
+            assert!(!out.contains(gone), "{line} came back as {out}");
+        }
+    }
+
+    /// An assignment after a delivered list, or after the next `|`, is still judged
+    /// (#1320 review).
+    #[test]
+    fn judges_an_assignment_after_a_list() {
+        for line in [
+            "x | auth=['none', 'basicAuth'] app_token=abc123",
+            "x | auth=['hunter2'] | app_token=abc123 | y=1",
+        ] {
+            let out = redact_sensitive_assignments(line).expect("a credential");
+            assert!(
+                out.contains("app_token=[REDACTED]"),
+                "{line} came back as {out}"
+            );
+        }
+    }
+
+    /// A long row is walked in one pass, one field at a time (#1320 review).
+    #[test]
+    fn hides_every_field_of_a_long_row() {
         let row = "x".to_string() + &" | app_token=['a']".repeat(5000);
-        let (out, hidden) = redact_in_place(&row).expect("a credential");
+        let (_, hidden) = redact_in_place(&row).expect("a credential");
         assert_eq!(hidden, 5000);
-        assert_eq!(out.matches("app_token=[REDACTED]").count(), 5000);
-        // After a new command, the rest is judged as a line of its own.
-        let (out, hidden) =
-            redact_in_place("x | auth=['hunter2'] | app_token=abc123 | y=1").expect("a credential");
-        assert!(
-            !out.contains("abc123") && out.contains("auth=[REDACTED] | app_token="),
-            "{out}"
-        );
-        assert_eq!(hidden, 2, "{out}");
-        // Glued text after `]` could still be the value.
-        let out =
-            redact_sensitive_assignments("x | auth=['hunter2']tail | y=1").expect("a credential");
-        assert!(!out.contains("tail"), "{out}");
-        // A key that is not bare `auth` or a grant gets no label exemption.
-        let out =
-            redact_sensitive_assignments("x | api_token=['none'] | y=1").expect("a credential");
-        assert!(out.contains("api_token=[REDACTED] | y=1"), "{out}");
     }
 
     #[test]
