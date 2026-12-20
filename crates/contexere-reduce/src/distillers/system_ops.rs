@@ -809,6 +809,57 @@ fn looks_like_list_of_names(value: &str) -> bool {
     !inner.is_empty() && inner.split(',').all(looks_like_plain_identifier)
 }
 
+/// A bracketed list of quoted strings, `['a', "b"]`: the offset just past its
+/// `]` and its elements. `None` for anything else, an escape included, so an
+/// unusual value keeps the wider cut (#1307).
+#[allow(clippy::string_slice)]
+fn quoted_list(text: &str) -> Option<(usize, Vec<&str>)> {
+    let skip = |at: usize| at + text[at..].len() - text[at..].trim_start().len();
+    let mut at = skip(text.strip_prefix('[').map(|_| 1)?);
+    let mut items = Vec::new();
+    loop {
+        let quote = text[at..].chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let end = at + 1 + text[at + 1..].find(quote)?;
+        let item = &text[at + 1..end];
+        if item.contains('\\') {
+            return None;
+        }
+        items.push(item);
+        at = skip(end + 1);
+        match text[at..].chars().next()? {
+            ',' => at = skip(at + 1),
+            ']' => return Some((at + 1, items)),
+            _ => return None,
+        }
+    }
+}
+
+/// A list of short labels, `['basicAuth']` or `['gw:authz(Deny,3)', 'none']`, as a
+/// scan prints under `auth` or a grant key (#1307). A label is short, and a run
+/// mixing letters and digits ends it at six characters, so `['hunter2']` stays
+/// hidden.
+fn is_label_list(value: &str) -> bool {
+    const MAX_MIXED_RUN: usize = 6;
+    let v = value.trim();
+    let Some((end, items)) = quoted_list(v) else {
+        return false;
+    };
+    let label = |s: &&str| {
+        !s.is_empty()
+            && s.len() < 40
+            && s.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':' | '(' | ')' | ',')
+            })
+            && !looks_like_token_literal(s)
+            && !s.split(|c: char| !c.is_ascii_alphanumeric()).any(|run| {
+                run.len() >= MAX_MIXED_RUN
+                    && run.bytes().any(|b| b.is_ascii_digit())
+                    && run.bytes().any(|b| b.is_ascii_alphabetic())
+            })
+    };
+    v.get(end..).is_some_and(is_only_punctuation) && items.iter().all(label)
+}
+
 fn looks_like_token_literal(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     BARE_TOKEN.is_match(value)
@@ -1219,6 +1270,9 @@ fn redact_assignment(key: &str, value: &str) -> Option<String> {
     if names_only_a_provider(key) && looks_like_version(value) {
         return None;
     }
+    if (key.trim().eq_ignore_ascii_case("auth") || names_a_grant(key)) && is_label_list(value) {
+        return None;
+    }
     // Spacing and quotes survive, so the line still parses.
     let lead: String = value.chars().take_while(|c| c.is_whitespace()).collect();
     Some(match quoted {
@@ -1295,8 +1349,16 @@ fn redact_after_operator(line: &str) -> Option<(String, u32)> {
         let value_at = at + key.len() + 1;
         // A quoted value runs to the end of its shell word; text glued on is still the value.
         let rest = &line[value_at..];
-        let judged = match quoted_value(rest) {
-            Some((_, inner, _)) if value.starts_with(['"', '\'']) => {
+        // A quoted list ends at its `]` when a word boundary follows (#1307).
+        let list_end = quoted_list(rest).map(|(end, _)| end).filter(|&end| {
+            rest[end..]
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_whitespace() || matches!(c, ';' | '&' | '|'))
+        });
+        let judged = match (list_end, quoted_value(rest)) {
+            (Some(end), _) => &rest[..end],
+            (None, Some((_, inner, _))) if value.starts_with(['"', '\'']) => {
                 let closed = (inner.len() + 2).min(rest.len());
                 let glued = rest[closed..]
                     .find(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '`'))
@@ -1310,7 +1372,9 @@ fn redact_after_operator(line: &str) -> Option<(String, u32)> {
             // #1126). An unquoted word ends at whitespace or an operator, unless a quote or
             // a backslash could carry it on, or another assignment follows that this pass
             // would not judge (#1261, review of #1264); then it is hidden to the end.
-            let cut = if value.starts_with(['"', '\'']) {
+            let cut = if let Some(end) = list_end {
+                if rest[end..].contains('=') { rest.len() } else { end }
+            } else if value.starts_with(['"', '\'']) {
                 quoted_end(rest).unwrap_or(rest.len())
             } else if value.contains(['"', '\'', '`', '\\']) || rest[value.len()..].contains('=') {
                 rest.len()
@@ -2300,6 +2364,44 @@ mod tests {
             let out = redact_sensitive_assignments(line).expect("a credential");
             assert!(out.contains("[REDACTED]"), "{line} came back as {out}");
         }
+    }
+
+    /// A scan row under `auth`: labels are delivered, and a list that is still hidden
+    /// ends at its `]`, so the next field survives (#1307).
+    #[test]
+    fn delivers_auth_labels_and_ends_a_hidden_list_at_its_bracket() {
+        for line in [
+            "row-a | ctx1 | tags=['v1'] | hosts=1 | auth=['basicAuth'] | waf=[True]",
+            "row-b | ctx2 | tags=['v2'] | hosts=3 | auth=['none'] | waf=[False]",
+            "row-c | ctx3 | hosts=2 | auth=none | waf=True",
+            "row-d | ctx4 | hosts=2 | gate=['basicAuth'] | waf=[True]",
+            "row-e | ctx5 | auth=['gw:authz(Deny,3)', 'oidc'] | waf=[True, False]",
+            "auth=['none']",
+            "oauth_scopes = ['read', \"write\"]",
+        ] {
+            assert_eq!(redact_sensitive_assignments(line), None, "{line}");
+        }
+        // Not a label: a run mixing letters and digits, or a character labels never hold.
+        for (line, kept) in [
+            ("row-f | auth=['hunter2'] | waf=[True]", " | waf=[True]"),
+            ("row-g | auth=['none', 'Xy9kQ2pLm7'] | waf=[True]", " | waf=[True]"),
+            ("row-h | auth=['a b'] | waf=[True]", " | waf=[True]"),
+        ] {
+            let out = redact_sensitive_assignments(line).expect("a credential");
+            assert!(out.contains(&format!("auth=[REDACTED]{kept}")), "{line} came back as {out}");
+        }
+        // Another assignment after the list is not judged by this pass, so it goes too.
+        let out = redact_sensitive_assignments("x | auth=['hunter2'] app_token=abc123")
+            .expect("a credential");
+        assert!(!out.contains("abc123"), "{out}");
+        // Glued text after `]` could still be the value.
+        let out =
+            redact_sensitive_assignments("x | auth=['hunter2']tail | y=1").expect("a credential");
+        assert!(!out.contains("tail"), "{out}");
+        // A key that is not bare `auth` or a grant gets no label exemption.
+        let out =
+            redact_sensitive_assignments("x | api_token=['none'] | y=1").expect("a credential");
+        assert!(out.contains("api_token=[REDACTED] | y=1"), "{out}");
     }
 
     #[test]
