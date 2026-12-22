@@ -2,7 +2,7 @@
 // Agents: which agents on this computer run Contexere, and what to do about the rest.
 import { doctor } from "../data.js";
 import {
-  el, prose, showLoading, pageHead, metric, statusPill, cmdBox, extractCommands,
+  el, prose, showLoading, pageHead, metric, statusPill, cmdBox, extractCommands, withoutRun,
 } from "../ui.js";
 
 /** What each tier lets Contexere do, in a sentence a user can act on. */
@@ -10,14 +10,8 @@ const TIER = {
   Full: "Shortens command output before the agent reads it",
   "Handoff-first": "Shortens output when the agent runs commands through Contexere",
 };
-const TIER_SHORT = {
-  Full: "Full",
-  "Handoff-first": "Handoff",
-};
 const tierText = (/** @type {string} */ t) =>
   /** @type {Record<string, string>} */ (TIER)[t] ?? "Memory and search through MCP";
-const tierShort = (/** @type {string} */ t) =>
-  /** @type {Record<string, string>} */ (TIER_SHORT)[t] ?? "MCP";
 
 /** @param {HTMLElement} panel */
 export async function renderAgents(panel) {
@@ -72,7 +66,6 @@ export async function renderAgents(panel) {
     el("div", { class: "hero-metrics" },
       metric(String(working.length), "Working", "accent"),
       metric(String(attention.length), "Need a look", attention.length ? "warn" : ""),
-      metric(String(away.length), "Not installed"),
     ),
   );
 
@@ -88,10 +81,10 @@ export async function renderAgents(panel) {
           return el("article", { class: "card" },
             el("div", { class: "card-head" },
               el("h3", null, a.name),
-              statusPill("warn", tierShort(a.tier)),
+              statusPill("warn", "Needs setup"),
             ),
             el("p", { class: "muted" }, tierText(a.tier)),
-            el("ul", null, ...a.warnings.map((w) => el("li", null, prose(w)))),
+            el("ul", null, ...a.warnings.map((w) => el("li", null, prose(cmds.length ? withoutRun(w) : w)))),
             cmds.length > 0 && el("div", { class: "cmd-list" }, ...cmds.map((c) => cmdBox(c))),
           );
         }),
@@ -110,7 +103,6 @@ export async function renderAgents(panel) {
               el("span", { class: "row-sub" }, tierText(a.tier)),
             ),
             el("div", { class: "row-side" },
-              statusPill("neutral", tierShort(a.tier)),
               statusPill("ok", "Ready"),
             ),
           ),

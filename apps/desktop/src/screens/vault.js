@@ -58,7 +58,7 @@ function attention(keys) {
           el("h3", null, el("span", { class: "mono" }, k.name), " reached an agent before"),
           statusPill("warn", "Rotate key"),
         ),
-        el("p", { class: "muted" }, `${s.agent.name}, ${s.sessions} ${s.sessions === 1 ? "session" : "sessions"} on ${day(s.at)}: ${s.how}. Found by `, el("code", null, "contexere scan"), "."),
+        el("p", { class: "muted" }, `${s.agent.name}, ${s.sessions} ${s.sessions === 1 ? "session" : "sessions"} on ${day(s.at)}: ${s.how}. Found by `, el("code", { class: "whole" }, "contexere scan"), "."),
         el("ul", null,
           el("li", null, "Rotate it at the provider. Contexere does not rotate keys for you."),
           el("li", null, "Then store the new one with the command below.")),

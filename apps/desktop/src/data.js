@@ -65,7 +65,7 @@ function inTauri() {
 function fixtureFile(args) {
   const [cmd, sub, name] = args;
   if (cmd === "doctor") return "doctor.json";
-  if (cmd === "stats") return "stats.json";
+  if (cmd === "stats") return `stats.json?since=${args[3] ?? ""}`;
   if (cmd === "query") return "timeline.json";
   if (cmd === "workspace" && sub === "list") return "workspace-list.json";
   if (cmd === "workspace" && sub === "show") return `workspace-show/${name}.json`;
@@ -130,9 +130,12 @@ export async function doctor() {
   return d;
 }
 
-/** @returns {Promise<Stats>} */
-export function stats() {
-  return runJson(["stats", "--json"]);
+/**
+ * @param {"today" | "week" | "all"} since
+ * @returns {Promise<Stats>}
+ */
+export function stats(since) {
+  return runJson(["stats", "--json", "--since", since]);
 }
 
 /** @returns {Promise<TimelineItem[]>} */

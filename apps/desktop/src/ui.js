@@ -94,6 +94,15 @@ export function extractCommands(lines) {
 }
 
 /**
+ * A warning without its "Run `contexere ...`." sentence, for a card that shows the command in a copy box.
+ * @param {string} line
+ */
+export function withoutRun(line) {
+  // Only a sentence that ends at the command: "Run `x` in this project." keeps its where.
+  return line.replace(/\s*Run `contexere\s+[^`]+`\.(?=\s|$)/g, "").trim();
+}
+
+/**
  * A sentence from the CLI with its `backticked` parts set as code.
  * @param {string} text
  */
