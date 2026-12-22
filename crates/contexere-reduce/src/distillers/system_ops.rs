@@ -1905,6 +1905,10 @@ pub(crate) fn is_sensitive_key(key: &str) -> bool {
     let Some(first) = segments.first() else {
         return false;
     };
+    // `auth_type=rerequest`, `token_type=bearer`: a key ending in TYPE names a kind (#1321).
+    if segments.len() > 1 && segments.last() == Some(&"TYPE") {
+        return false;
+    }
 
     SENSITIVE_PATTERNS
         .iter()
@@ -2651,6 +2655,22 @@ mod tests {
                 "{key} names a value that must not ship"
             );
         }
+    }
+
+    /// A key ending in TYPE names a kind of credential, never the credential (#1321).
+    #[test]
+    fn leaves_a_key_that_names_a_kind() {
+        for key in ["auth_type", "token_type", "KEY_TYPE", "AUTH_TOKEN_TYPE"] {
+            assert!(!is_sensitive_key(key), "{key} holds a kind, not a secret");
+        }
+    }
+
+    /// The OAuth dialog link from #1321 comes back whole.
+    #[test]
+    fn delivers_auth_type_in_a_login_url() {
+        let url =
+            "https://example.com/dialog/oauth?client_id=123&response_type=code&auth_type=rerequest";
+        assert_eq!(redact_sensitive_assignments(url), None);
     }
 
     /// Every env value survives except the secret (#342).
