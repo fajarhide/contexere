@@ -2668,7 +2668,8 @@ mod tests {
     /// The OAuth dialog link from #1321 comes back whole.
     #[test]
     fn delivers_auth_type_in_a_login_url() {
-        let url = "https://example.com/dialog/oauth?client_id=123&response_type=code&auth_type=rerequest";
+        let url =
+            "https://example.com/dialog/oauth?client_id=123&response_type=code&auth_type=rerequest";
         assert_eq!(redact_sensitive_assignments(url), None);
     }
 
