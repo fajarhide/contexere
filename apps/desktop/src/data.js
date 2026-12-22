@@ -131,8 +131,9 @@ export async function doctor() {
 }
 
 /** @returns {Promise<Stats>} */
-export function stats() {
-  return runJson(["stats", "--json"]);
+/** @param {"today" | "week" | "all"} since */
+export function stats(since) {
+  return runJson(["stats", "--json", "--since", since]);
 }
 
 /** @returns {Promise<TimelineItem[]>} */

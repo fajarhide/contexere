@@ -7,6 +7,8 @@ import {
 
 const PERIOD_NAMES = { today: "Today", this_week: "This week", all_time: "All time" };
 const PERIOD_PHRASE = { today: "today", this_week: "this week", all_time: "since you installed it" };
+/** The `--since` window behind each period, so the tables cover what the card says. */
+const SINCE = /** @type {const} */ ({ today: "today", this_week: "week", all_time: "all" });
 let period = "this_week";
 
 /** @typedef {import("../data.js").CommandRow} CommandRow */
@@ -23,7 +25,9 @@ let sort = { key: "saved", desc: true };
 /** @param {HTMLElement} panel */
 export async function renderSavings(panel) {
   showLoading(panel, "Adding up what Contexere saved");
-  const s = await stats();
+  let s = await stats(SINCE[/** @type {keyof typeof SINCE} */ (period)] ?? "week");
+  // Each switch gets a number, so a slow reply cannot paint over a later pick.
+  let asked = 0;
   const all = s.periods.find((p) => p.label === "all_time");
   if (!all || all.commands === 0) {
     panel.replaceChildren(
@@ -45,8 +49,12 @@ export async function renderSavings(panel) {
       ...s.periods.map((x) => {
         const b = el("button", { type: "button", "aria-pressed": String(x.label === p.label) },
           /** @type {Record<string, string>} */ (PERIOD_NAMES)[x.label] ?? x.label);
-        b.addEventListener("click", () => {
+        b.addEventListener("click", async () => {
           period = x.label;
+          const mine = ++asked;
+          const next = await stats(SINCE[/** @type {keyof typeof SINCE} */ (period)] ?? "all");
+          if (mine !== asked) return;
+          s = next;
           draw();
           /** @type {HTMLElement | null} */ (panel.querySelector(`[aria-pressed="true"]`))?.focus();
         });
@@ -127,15 +135,13 @@ export async function renderSavings(panel) {
     );
 
     /** @type {Node[]} */
-    const nodes = [
-      pageHead("Savings", buttons),
-      hero,
-      el("div", { class: "section-head" }, el("h2", null, "By command, all time"), keptLegend()),
-      table,
-    ];
+    const nodes = [pageHead("Savings", buttons), hero];
+    if (s.commands.length) {
+      nodes.push(el("div", { class: "section-head" }, el("h2", null, `By command, ${phrase}`), keptLegend()), table);
+    }
     if (s.agents.length) {
       nodes.push(
-        el("h2", null, "By agent, all time"),
+        el("h2", null, `By agent, ${phrase}`),
         el("ul", { class: "rows" }, ...s.agents.map((a) =>
           el("li", null,
             el("div", { class: "row-main" },

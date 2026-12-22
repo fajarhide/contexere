@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The only calls the window may make: read-only reports (`doctor`, `stats`, today's
+/// The only calls the window may make: read-only reports (`doctor`, `stats` for a named period, today's
 /// timeline, the Workspace list, one Workspace note by name, sync status, the vault's
 /// key names), and `retrieve` with a handle. The page never names a program or an
 /// argument of its own.
@@ -17,6 +17,7 @@ fn allowed(args: &[String]) -> bool {
         | ["workspace", "list", "--json"]
         | ["sync", "status", "--json"]
         | ["vault", "list", "--json"] => true,
+        ["stats", "--json", "--since", window] => matches!(*window, "today" | "week" | "all"),
         ["workspace", "show", name, "--json"] => note_name_ok(name),
         ["retrieve", handle] => handle.len() == 16 && handle.bytes().all(|b| b.is_ascii_hexdigit()),
         _ => false,
@@ -179,6 +180,16 @@ mod tests {
         assert!(allowed(&args(&["doctor", "--json"])));
         assert!(allowed(&args(&["query", "timeline", "today", "--json"])));
         assert!(allowed(&args(&["retrieve", "4bcb6a0f7dda2d84"])));
+    }
+
+    /// The Savings tables follow the period switch, so stats takes one of its three windows (#1323).
+    #[test]
+    fn allows_stats_for_the_three_periods_only() {
+        for w in ["today", "week", "all"] {
+            assert!(allowed(&args(&["stats", "--json", "--since", w])), "{w}");
+        }
+        assert!(!allowed(&args(&["stats", "--json", "--since", "month"])));
+        assert!(!allowed(&args(&["stats", "--json", "--since"])));
     }
 
     #[test]
