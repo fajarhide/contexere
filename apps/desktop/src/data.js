@@ -130,8 +130,10 @@ export async function doctor() {
   return d;
 }
 
-/** @returns {Promise<Stats>} */
-/** @param {"today" | "week" | "all"} since */
+/**
+ * @param {"today" | "week" | "all"} since
+ * @returns {Promise<Stats>}
+ */
 export function stats(since) {
   return runJson(["stats", "--json", "--since", since]);
 }

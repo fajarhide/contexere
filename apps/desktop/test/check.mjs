@@ -128,11 +128,20 @@ for (const scheme of ["light", "dark"]) {
   await page.route("**/fixtures/active/stats.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(real) }));
   await page.goto(`${base}?fixture=active`);
   await page.click('[data-screen="savings"]');
-  for (const [name, want] of [["Today", "600 tokens"], ["All time", "18,000 tokens"], ["This week", "4,000 tokens"]]) {
+  const periods = [["Today", "600 tokens", "today"], ["All time", "18,000 tokens", "since you installed it"], ["This week", "4,000 tokens", "this week"]];
+  for (const [name, want, window] of periods) {
     await page.getByRole("button", { name }).click();
+    // The tables are fetched for the new window first, so wait for the redraw (#1323).
+    try {
+      await page.locator(`${V} button[aria-pressed="true"]`, { hasText: name }).waitFor({ timeout: 4000 });
+    } catch {
+      fail(`savings: ${name} did not select`);
+      continue;
+    }
     const lead = await page.locator(`${V} .lead`).textContent();
     if (!lead?.includes(want)) fail(`savings: ${name} shows "${lead}", wanted ${want}`);
-    if ((await page.getByRole("button", { name }).getAttribute("aria-pressed")) !== "true") fail(`savings: ${name} did not select`);
+    const head = await page.locator(`${V} .section-head h2`).textContent();
+    if (head !== `By command, ${window}`) fail(`savings: ${name} table is headed "${head}"`);
   }
   if (errors.length) fail(`periods: ${errors.join(" | ")}`);
   await page.close();
