@@ -116,8 +116,9 @@ for (const scheme of ["light", "dark"]) {
   await page.close();
 }
 
-// Period buttons change the figure. The fixture's periods are all one day old and
-// identical, so this run serves periods that differ and checks each figure.
+// Period buttons change the figure and the tables (#1323). Each `--since` window is
+// served its own command and agent rows, so a switch that asked for the wrong
+// window, or none, shows the wrong rows.
 {
   const page = await browser.newPage({ viewport: { width: 1024, height: 800 } });
   const errors = [];
@@ -125,17 +126,34 @@ for (const scheme of ["light", "dark"]) {
   const real = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/stats.json"), "utf8"));
   const sizes = { today: [1000, 400], this_week: [5000, 1000], all_time: [20000, 2000] };
   for (const p of real.periods) [p.input_tokens, p.output_tokens] = sizes[p.label];
-  await page.route("**/fixtures/active/stats.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(real) }));
+  /** One report per window, told apart by its only command and agent. */
+  const report = (/** @type {string} */ since) => ({
+    ...real,
+    commands: [{ command: `cmd-${since}`, count: 1, savings_pct: 50, bytes_saved: 100 }],
+    agents: [{ ...real.agents[0], agent: `agent-${since}` }],
+  });
+  let delay = "";
+  await page.route("**/fixtures/active/stats.json*", async (r) => {
+    const since = new URL(r.request().url()).searchParams.get("since") ?? "";
+    if (since === delay) await new Promise((ok) => setTimeout(ok, 1500));
+    await r.fulfill({ contentType: "application/json", body: JSON.stringify(report(since)) });
+  });
   await page.goto(`${base}?fixture=active`);
   await page.click('[data-screen="savings"]');
-  const periods = [["Today", "600 tokens", "today"], ["All time", "18,000 tokens", "since you installed it"], ["This week", "4,000 tokens", "this week"]];
-  for (const [name, want, window] of periods) {
-    await page.getByRole("button", { name }).click();
-    // The tables are fetched for the new window first, so wait for the redraw (#1323).
+  const shows = async (/** @type {string} */ name, /** @type {string} */ since) => {
     try {
       await page.locator(`${V} button[aria-pressed="true"]`, { hasText: name }).waitFor({ timeout: 4000 });
+      await page.locator(`${V} td`, { hasText: `cmd-${since}` }).waitFor({ timeout: 4000 });
     } catch {
-      fail(`savings: ${name} did not select`);
+      return false;
+    }
+    return (await page.locator(`${V}`).getByText(`agent-${since}`).count()) === 1;
+  };
+  const periods = [["Today", "600 tokens", "today", "today"], ["All time", "18,000 tokens", "since you installed it", "all"], ["This week", "4,000 tokens", "this week", "week"]];
+  for (const [name, want, window, since] of periods) {
+    await page.getByRole("button", { name }).click();
+    if (!(await shows(name, since))) {
+      fail(`savings: ${name} did not show the ${since} rows`);
       continue;
     }
     const lead = await page.locator(`${V} .lead`).textContent();
@@ -143,6 +161,13 @@ for (const scheme of ["light", "dark"]) {
     const head = await page.locator(`${V} .section-head h2`).textContent();
     if (head !== `By command, ${window}`) fail(`savings: ${name} table is headed "${head}"`);
   }
+
+  // A reply that comes back after a later pick never paints over it.
+  delay = "today";
+  await page.getByRole("button", { name: "Today" }).click();
+  await page.getByRole("button", { name: "All time" }).click();
+  await page.waitForTimeout(2000);
+  if (!(await shows("All time", "all"))) fail("savings: a late Today reply painted over All time");
   if (errors.length) fail(`periods: ${errors.join(" | ")}`);
   await page.close();
 }
@@ -169,7 +194,7 @@ for (const scheme of ["light", "dark"]) {
   page.on("pageerror", (e) => errors.push(String(e)));
   const stats = JSON.parse(fs.readFileSync(path.join(root, "fixtures/active/stats.json"), "utf8"));
   stats.commands.reverse();
-  await page.route("**/fixtures/active/stats.json", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(stats) }));
+  await page.route("**/fixtures/active/stats.json*", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify(stats) }));
   await page.goto(`${base}?fixture=active`);
   await page.click('[data-screen="savings"]');
   await page.locator(`${V} tbody tr`).first().waitFor();

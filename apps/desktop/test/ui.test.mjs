@@ -13,3 +13,8 @@ test("a warning loses its Run sentence and keeps the rest", () => {
     "Cursor MCP server is not configured.",
   );
 });
+
+test("a Run sentence that goes on after the command stays whole", () => {
+  const line = "Cursor rule missing here. Run `contexere init --cursor` in this project.";
+  assert.equal(withoutRun(line), line);
+});

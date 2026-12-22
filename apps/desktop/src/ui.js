@@ -98,7 +98,8 @@ export function extractCommands(lines) {
  * @param {string} line
  */
 export function withoutRun(line) {
-  return line.replace(/\s*Run `contexere\s+[^`]+`\.?/g, "").trim();
+  // Only a sentence that ends at the command: "Run `x` in this project." keeps its where.
+  return line.replace(/\s*Run `contexere\s+[^`]+`\.(?=\s|$)/g, "").trim();
 }
 
 /**
